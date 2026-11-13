@@ -1,0 +1,46 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Generated outputs (keep a few examples, exclude bulk)
+output/*.png
+output/*.json
+!output/README.md
+
+# Synthetic dataset images (too large for git, regenerate with dataset.py)
+datasets/synthetic/images/
+datasets/synthetic/labels/
+datasets/synthetic/manifest.json
+
+# Trained model weights (too large for git, retrain with train_cnn.py)
+models/
+
+# Temporary scripts
+check_dataset.py
+test_labelling.py
+
+# pytest
+.pytest_cache/
+
+# Distribution
+dist/
+build/
+*.egg-info/

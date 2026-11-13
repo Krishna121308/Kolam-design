@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kolam Labelling Tool</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #0f0f23;
+            color: #e0e0e0;
+            min-height: 100vh;
+        }
+        .header {
+            background: #1a1a2e;
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            border-bottom: 2px solid #e94560;
+        }
+        .header h1 { font-size: 22px; color: #e94560; }
+        .header a { color: #888; text-decoration: none; font-size: 14px; }
+        .header a:hover { color: #e94560; }
+
+        .main {
+            display: flex;
+            gap: 20px;
+            padding: 20px;
+            height: calc(100vh - 70px);
+        }
+
+        /* Left panel: Controls */
+        .controls {
+            width: 280px;
+            flex-shrink: 0;
+            background: #16213e;
+            border-radius: 12px;
+            padding: 16px;
+            overflow-y: auto;
+        }
+        .controls h2 {
+            font-size: 15px;
+            color: #e94560;
+            margin-bottom: 12px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 6px;
+        }
+        .control-group { margin-bottom: 14px; }
+        .control-group label {
+            display: block;
+            font-size: 12px;
+            color: #aaa;
+            margin-bottom: 4px;
+        }
+        .control-group input[type="number"],
+        .control-group input[type="text"],
+        .control-group select {
+            width: 100%;
+            background: #0f0f23;
+            border: 1px solid #444;
+            color: #e0e0e0;
+            padding: 6px 8px;
+            border-radius: 6px;
+            font-size: 13px;
+        }
+        .control-group input[type="file"] {
+            font-size: 12px;
+            color: #aaa;
+        }
+        .btn {
+            display: inline-block;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .btn-primary { background: #e94560; color: white; }
+        .btn-primary:hover { background: #ff6b81; }
+        .btn-secondary { background: #333; color: #ddd; }
+        .btn-secondary:hover { background: #444; }
+        .btn-success { background: #2a9d8f; color: white; }
+        .btn-success:hover { background: #3dc4b4; }
+        .btn-block { width: 100%; margin-top: 6px; }
+
+        .tile-legend {
+            display: flex;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .tile-btn {
+            flex: 1;
+            padding: 8px 4px;
+            border: 2px solid transparent;
+            border-radius: 6px;
+            text-align: center;
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 16px;
+            transition: all 0.15s;
+        }
+        .tile-btn.active { border-color: #e94560; transform: scale(1.05); }
+        .tile-cross { background: #1e3a5f; color: #5dade2; }
+        .tile-curvea { background: #1e5f3a; color: #58d68d; }
+        .tile-curveb { background: #5f1e3a; color: #ec7063; }
+
+        /* Center: Canvas */
+        .canvas-container {
+            flex: 1;
+            background: #16213e;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            position: relative;
+        }
+        #labelCanvas {
+            cursor: crosshair;
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        /* Right panel: Status */
+        .status-panel {
+            width: 260px;
+            flex-shrink: 0;
+            background: #16213e;
+            border-radius: 12px;
+            padding: 16px;
+            overflow-y: auto;
+        }
+        .status-panel h2 {
+            font-size: 15px;
+            color: #e94560;
+            margin-bottom: 12px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 6px;
+        }
+        .grid-display {
+            font-family: monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            background: #0f0f23;
+            padding: 10px;
+            border-radius: 6px;
+            margin-top: 8px;
+            white-space: pre;
+            overflow-x: auto;
+        }
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            padding: 4px 0;
+            border-bottom: 1px solid #1a1a2e;
+        }
+        .stat-label { color: #888; }
+        .stat-value { color: #e0e0e0; font-weight: 600; }
+
+        .image-list {
+            margin-top: 12px;
+        }
+        .image-item {
+            padding: 6px 8px;
+            background: #0f0f23;
+            border-radius: 4px;
+            margin-bottom: 4px;
+            font-size: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .badge {
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .badge-done { background: #2a9d8f; color: white; }
+        .badge-pending { background: #555; color: #aaa; }
+
+        .help-text {
+            font-size: 11px;
+            color: #666;
+            margin-top: 6px;
+            line-height: 1.4;
+        }
+        .msg {
+            margin-top: 8px;
+            padding: 8px;
+            border-radius: 6px;
+            font-size: 12px;
+        }
+        .msg-success { background: #1e5f3a; color: #58d68d; }
+        .msg-error { background: #5f1e1e; color: #ec7063; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>&#10022; Kolam Labelling Tool</h1>
+    <a href="/">← Back to Generator</a>
+    <span style="color:#555; margin-left:auto; font-size:12px;">Phase 6 — Real Dataset Annotation</span>
+</div>
+
+<div class="main">
+    <!-- Left: Controls -->
+    <div class="controls">
+        <h2>1. Upload Image</h2>
+        <div class="control-group">
+            <input type="file" id="imageFile" accept="image/*">
+            <button class="btn btn-primary btn-block" onclick="uploadImage()">Upload</button>
+        </div>
+        <div id="uploadMsg"></div>
+
+        <h2 style="margin-top:16px;">2. Adjust Grid</h2>
+        <div class="control-group">
+            <label>Dot Rows</label>
+            <input type="number" id="gridRows" value="5" min="3" max="15" onchange="redraw()">
+        </div>
+        <div class="control-group">
+            <label>Dot Cols</label>
+            <input type="number" id="gridCols" value="5" min="3" max="15" onchange="redraw()">
+        </div>
+        <div class="control-group">
+            <label>Origin X (px)</label>
+            <input type="number" id="originX" value="50" min="0" onchange="redraw()">
+        </div>
+        <div class="control-group">
+            <label>Origin Y (px)</label>
+            <input type="number" id="originY" value="50" min="0" onchange="redraw()">
+        </div>
+        <div class="control-group">
+            <label>Spacing (px)</label>
+            <input type="number" id="spacing" value="80" min="10" max="500" onchange="redraw()">
+        </div>
+        <div class="control-group">
+            <label>Symmetry</label>
+            <select id="symmetry">
+                <option value="unknown">Unknown</option>
+                <option value="none">None</option>
+                <option value="h">Horizontal</option>
+                <option value="v">Vertical</option>
+                <option value="2-fold">2-fold</option>
+                <option value="4-fold">4-fold</option>
+            </select>
+        </div>
+
+        <h2 style="margin-top:16px;">3. Select Tile & Click Cells</h2>
+        <div class="tile-legend">
+            <div class="tile-btn tile-cross active" id="btn-cross" onclick="selectTile('+')">+</div>
+            <div class="tile-btn tile-curvea" id="btn-curvea" onclick="selectTile('/')">⟋</div>
+            <div class="tile-btn tile-curveb" id="btn-curveb" onclick="selectTile('\\')">⟍</div>
+        </div>
+        <p class="help-text">
+            Click a tile type above, then click cells on the image to assign.
+            Right-click a cell to clear it.
+            Use <b>Shift+scroll</b> on spacing to fine-tune.
+        </p>
+
+        <h2 style="margin-top:16px;">4. Save</h2>
+        <div class="control-group">
+            <label>Notes (optional)</label>
+            <input type="text" id="notes" placeholder="e.g. chalk on floor, 4x4 grid">
+        </div>
+        <button class="btn btn-success btn-block" onclick="saveLabels()">
+            &#10003; Save Labels
+        </button>
+        <div id="saveMsg"></div>
+    </div>
+
+    <!-- Center: Canvas -->
+    <div class="canvas-container">
+        <canvas id="labelCanvas" width="800" height="600"></canvas>
+    </div>
+
+    <!-- Right: Status -->
+    <div class="status-panel">
+        <h2>Tile Grid</h2>
+        <div class="grid-display" id="gridDisplay">
+            (Upload an image and<br> click cells to label)
+        </div>
+
+        <div style="margin-top:12px;">
+            <div class="stat-row">
+                <span class="stat-label">Current image</span>
+                <span class="stat-value" id="currentImage">—</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Grid size</span>
+                <span class="stat-value" id="gridSizeInfo">—</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Cells labelled</span>
+                <span class="stat-value" id="cellsLabelled">0 / 0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Tile counts</span>
+                <span class="stat-value" id="tileCounts">—</span>
+            </div>
+        </div>
+
+        <h2 style="margin-top:16px;">Image List</h2>
+        <div class="image-list" id="imageList">
+            <p class="help-text">No images uploaded yet.</p>
+        </div>
+        <button class="btn btn-secondary btn-block" onclick="refreshList()" style="margin-top:8px;">
+            &#8635; Refresh List
+        </button>
+    </div>
+</div>
+
+<script>
+    // ─── State ───
+    let currentImage = null;
+    let loadedImg = null;
+    let selectedTile = '+';
+    let tileGrid = [];  // 2D array of tile assignments ('+', '/', '\\', or null)
+
+    const canvas = document.getElementById('labelCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // ─── Upload ───
+    async function uploadImage() {
+        const fileInput = document.getElementById('imageFile');
+        if (!fileInput.files.length) {
+            showMsg('uploadMsg', 'Select an image first', 'error');
+            return;
+        }
+        const formData = new FormData();
+        formData.append('file', fileInput.files[0]);
+
+        try {
+            const resp = await fetch('/api/label/upload', { method: 'POST', body: formData });
+            const data = await resp.json();
+            if (data.success) {
+                currentImage = data.filename;
+                document.getElementById('currentImage').textContent = data.filename;
+                showMsg('uploadMsg', data.message, 'success');
+                loadImage(data.filename);
+                refreshList();
+            } else {
+                showMsg('uploadMsg', data.error, 'error');
+            }
+        } catch (e) {
+            showMsg('uploadMsg', 'Upload failed: ' + e.message, 'error');
+        }
+    }
+
+    function loadImage(filename) {
+        currentImage = filename;
+        loadedImg = new Image();
+        loadedImg.onload = () => {
+            canvas.width = loadedImg.width;
+            canvas.height = loadedImg.height;
+            initTileGrid();
+            redraw();
+        };
+        loadedImg.src = '/real_images/' + filename;
+        document.getElementById('currentImage').textContent = filename;
+    }
+
+    // ─── Tile Grid Init ───
+    function initTileGrid() {
+        const rows = parseInt(document.getElementById('gridRows').value) - 1;
+        const cols = parseInt(document.getElementById('gridCols').value) - 1;
+        tileGrid = [];
+        for (let r = 0; r < rows; r++) {
+            tileGrid.push(new Array(cols).fill(null));
+        }
+        updateStatus();
+    }
+
+    // ─── Tile Selection ───
+    function selectTile(tile) {
+        selectedTile = tile;
+        document.querySelectorAll('.tile-btn').forEach(b => b.classList.remove('active'));
+        if (tile === '+') document.getElementById('btn-cross').classList.add('active');
+        else if (tile === '/') document.getElementById('btn-curvea').classList.add('active');
+        else document.getElementById('btn-curveb').classList.add('active');
+    }
+
+    // ─── Canvas Click ───
+    canvas.addEventListener('click', (e) => {
+        if (!loadedImg) return;
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const x = (e.clientX - rect.left) * scaleX;
+        const y = (e.clientY - rect.top) * scaleY;
+
+        const cell = getCellAt(x, y);
+        if (cell) {
+            tileGrid[cell.r][cell.c] = selectedTile;
+            redraw();
+            updateStatus();
+        }
+    });
+
+    canvas.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (!loadedImg) return;
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const x = (e.clientX - rect.left) * scaleX;
+        const y = (e.clientY - rect.top) * scaleY;
+
+        const cell = getCellAt(x, y);
+        if (cell) {
+            tileGrid[cell.r][cell.c] = null;
+            redraw();
+            updateStatus();
+        }
+    });
+
+    function getCellAt(x, y) {
+        const ox = parseInt(document.getElementById('originX').value);
+        const oy = parseInt(document.getElementById('originY').value);
+        const sp = parseInt(document.getElementById('spacing').value);
+        const rows = tileGrid.length;
+        const cols = rows > 0 ? tileGrid[0].length : 0;
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const cx1 = ox + c * sp;
+                const cy1 = oy + r * sp;
+                const cx2 = ox + (c + 1) * sp;
+                const cy2 = oy + (r + 1) * sp;
+                if (x >= cx1 && x <= cx2 && y >= cy1 && y <= cy2) {
+                    return { r, c };
+                }
+            }
+        }
+        return null;
+    }
+
+    // ─── Drawing ───
+    function redraw() {
+        if (!loadedImg) {
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#666';
+            ctx.font = '16px Segoe UI';
+            ctx.textAlign = 'center';
+            ctx.fillText('Upload a Kolam image to begin', canvas.width/2, canvas.height/2);
+            return;
+        }
+
+        // Reinitialize grid if size changed
+        const tileRows = parseInt(document.getElementById('gridRows').value) - 1;
+        const tileCols = parseInt(document.getElementById('gridCols').value) - 1;
+        if (tileGrid.length !== tileRows || (tileGrid[0] && tileGrid[0].length !== tileCols)) {
+            initTileGrid();
+        }
+
+        const ox = parseInt(document.getElementById('originX').value);
+        const oy = parseInt(document.getElementById('originY').value);
+        const sp = parseInt(document.getElementById('spacing').value);
+        const gridRows = parseInt(document.getElementById('gridRows').value);
+        const gridCols = parseInt(document.getElementById('gridCols').value);
+
+        // Draw image
+        ctx.drawImage(loadedImg, 0, 0);
+
+        // Draw grid overlay
+        ctx.strokeStyle = 'rgba(233, 69, 96, 0.4)';
+        ctx.lineWidth = 1;
+        // Vertical lines
+        for (let c = 0; c < gridCols; c++) {
+            const x = ox + c * sp;
+            ctx.beginPath();
+            ctx.moveTo(x, oy);
+            ctx.lineTo(x, oy + (gridRows - 1) * sp);
+            ctx.stroke();
+        }
+        // Horizontal lines
+        for (let r = 0; r < gridRows; r++) {
+            const y = oy + r * sp;
+            ctx.beginPath();
+            ctx.moveTo(ox, y);
+            ctx.lineTo(ox + (gridCols - 1) * sp, y);
+            ctx.stroke();
+        }
+
+        // Draw dots
+        ctx.fillStyle = '#e94560';
+        for (let r = 0; r < gridRows; r++) {
+            for (let c = 0; c < gridCols; c++) {
+                const x = ox + c * sp;
+                const y = oy + r * sp;
+                ctx.beginPath();
+                ctx.arc(x, y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Draw tile labels in cells
+        ctx.font = `bold ${Math.min(sp * 0.5, 28)}px monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let r = 0; r < tileRows; r++) {
+            for (let c = 0; c < tileCols; c++) {
+                const tile = tileGrid[r][c];
+                const cx = ox + c * sp + sp / 2;
+                const cy = oy + r * sp + sp / 2;
+
+                if (tile) {
+                    // Semi-transparent background
+                    let bgColor, fgColor;
+                    if (tile === '+') { bgColor = 'rgba(30, 58, 95, 0.7)'; fgColor = '#5dade2'; }
+                    else if (tile === '/') { bgColor = 'rgba(30, 95, 58, 0.7)'; fgColor = '#58d68d'; }
+                    else { bgColor = 'rgba(95, 30, 58, 0.7)'; fgColor = '#ec7063'; }
+
+                    ctx.fillStyle = bgColor;
+                    const pad = sp * 0.1;
+                    ctx.fillRect(ox + c * sp + pad, oy + r * sp + pad, sp - 2*pad, sp - 2*pad);
+
+                    ctx.fillStyle = fgColor;
+                    let label = tile === '\\' ? '\\' : tile;
+                    ctx.fillText(label, cx, cy);
+                } else {
+                    // Empty cell marker
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                    const pad = sp * 0.15;
+                    ctx.fillRect(ox + c * sp + pad, oy + r * sp + pad, sp - 2*pad, sp - 2*pad);
+
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+                    ctx.font = `${Math.min(sp * 0.3, 16)}px sans-serif`;
+                    ctx.fillText('?', cx, cy);
+                    ctx.font = `bold ${Math.min(sp * 0.5, 28)}px monospace`;
+                }
+            }
+        }
+
+        updateStatus();
+    }
+
+    // ─── Status ───
+    function updateStatus() {
+        const gridRows = parseInt(document.getElementById('gridRows').value);
+        const gridCols = parseInt(document.getElementById('gridCols').value);
+        const tileRows = gridRows - 1;
+        const tileCols = gridCols - 1;
+        const totalCells = tileRows * tileCols;
+
+        document.getElementById('gridSizeInfo').textContent = `${gridRows}x${gridCols} dots → ${tileRows}x${tileCols} cells`;
+
+        let labelled = 0;
+        let counts = { '+': 0, '/': 0, '\\': 0 };
+        let displayLines = [];
+
+        for (let r = 0; r < tileGrid.length; r++) {
+            let line = '';
+            for (let c = 0; c < (tileGrid[r] ? tileGrid[r].length : 0); c++) {
+                const t = tileGrid[r][c];
+                if (t) {
+                    labelled++;
+                    counts[t] = (counts[t] || 0) + 1;
+                    line += t + ' ';
+                } else {
+                    line += '? ';
+                }
+            }
+            displayLines.push(line.trim());
+        }
+
+        document.getElementById('cellsLabelled').textContent = `${labelled} / ${totalCells}`;
+        document.getElementById('tileCounts').textContent = `+:${counts['+']} /:${counts['/']} \\:${counts['\\']}`;
+        document.getElementById('gridDisplay').textContent = displayLines.join('\n') || '(no cells)';
+    }
+
+    // ─── Save ───
+    async function saveLabels() {
+        if (!currentImage) {
+            showMsg('saveMsg', 'No image loaded', 'error');
+            return;
+        }
+
+        const payload = {
+            image_file: currentImage,
+            grid_rows: parseInt(document.getElementById('gridRows').value),
+            grid_cols: parseInt(document.getElementById('gridCols').value),
+            symmetry: document.getElementById('symmetry').value,
+            tiles: tileGrid.map(row => row.map(t => t || '+')),
+            grid_origin_x: parseInt(document.getElementById('originX').value),
+            grid_origin_y: parseInt(document.getElementById('originY').value),
+            grid_spacing: parseInt(document.getElementById('spacing').value),
+            notes: document.getElementById('notes').value,
+        };
+
+        try {
+            const resp = await fetch('/api/label/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const data = await resp.json();
+            if (data.success) {
+                showMsg('saveMsg', `Saved: ${data.cells_labelled} cells → ${data.label_file}`, 'success');
+                refreshList();
+            } else {
+                showMsg('saveMsg', data.error, 'error');
+            }
+        } catch (e) {
+            showMsg('saveMsg', 'Save failed: ' + e.message, 'error');
+        }
+    }
+
+    // ─── Image List ───
+    async function refreshList() {
+        try {
+            const resp = await fetch('/api/label/list');
+            const data = await resp.json();
+            const listEl = document.getElementById('imageList');
+            if (data.images.length === 0) {
+                listEl.innerHTML = '<p class="help-text">No images uploaded yet.</p>';
+                return;
+            }
+            listEl.innerHTML = data.images.map(img => `
+                <div class="image-item" onclick="loadImage('${img.filename}')" style="cursor:pointer;">
+                    <span>${img.filename}</span>
+                    <span class="badge ${img.labelled ? 'badge-done' : 'badge-pending'}">
+                        ${img.labelled ? 'Done' : 'Pending'}
+                    </span>
+                </div>
+            `).join('');
+        } catch (e) {
+            console.error('Failed to refresh list:', e);
+        }
+    }
+
+    // ─── Helpers ───
+    function showMsg(id, text, type) {
+        const el = document.getElementById(id);
+        el.innerHTML = `<div class="msg msg-${type}">${text}</div>`;
+        setTimeout(() => { el.innerHTML = ''; }, 5000);
+    }
+
+    // Initial draw and list refresh
+    redraw();
+    refreshList();
+</script>
+
+</body>
+</html>

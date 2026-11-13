@@ -1,0 +1,18 @@
+# -- Phase 1: Core engine --
+numpy>=1.24
+matplotlib>=3.7
+Pillow>=9.5
+
+# -- Testing --
+pytest>=7.4
+
+# -- Phase 4: Web app --
+flask>=3.0
+
+# -- Phase 7: Computer Vision --
+opencv-python>=4.8
+scipy>=1.11
+
+# -- Phase 8: ML (install separately — large) --
+# pip install torch
+# torch>=2.0

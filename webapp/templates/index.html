@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kolam Generator</title>
+    <style>
+        :root {
+            --bg: #0f0e17;
+            --surface: #1a1a2e;
+            --primary: #e94560;
+            --accent: #0f3460;
+            --text: #f5f5f5;
+            --muted: #a7a9be;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+        .header {
+            text-align: center;
+            padding: 2rem 1rem 1rem;
+        }
+        .header h1 {
+            font-size: 2rem;
+            background: linear-gradient(135deg, var(--primary), #ff6b6b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .header p { color: var(--muted); margin-top: 0.3rem; }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 1rem;
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 1.5rem;
+        }
+        @media (max-width: 700px) {
+            .container { grid-template-columns: 1fr; }
+        }
+
+        /* ── Controls Panel ── */
+        .controls {
+            background: var(--surface);
+            border-radius: 12px;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        .controls h2 { font-size: 1.1rem; color: var(--primary); }
+        .form-group { display: flex; flex-direction: column; gap: 0.3rem; }
+        .form-group label { font-size: 0.85rem; color: var(--muted); }
+        .form-group select, .form-group input {
+            padding: 0.5rem;
+            border: 1px solid var(--accent);
+            border-radius: 6px;
+            background: var(--bg);
+            color: var(--text);
+            font-size: 0.95rem;
+        }
+        .btn {
+            padding: 0.7rem 1rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            font-weight: 600;
+            transition: transform 0.1s;
+        }
+        .btn:active { transform: scale(0.97); }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--primary), #ff6b6b);
+            color: white;
+        }
+        .btn-secondary {
+            background: var(--accent);
+            color: var(--text);
+        }
+        .anim-controls {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+        .anim-controls .btn { flex: 1; min-width: 60px; font-size: 0.85rem; }
+
+        /* ── Canvas Area ── */
+        .canvas-area {
+            background: var(--surface);
+            border-radius: 12px;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 400px;
+        }
+        .canvas-area .svg-container {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+        }
+        .canvas-area .svg-container svg { max-height: 500px; }
+
+        /* ── Info Bar ── */
+        .info-bar {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--accent);
+        }
+        .info-chip {
+            background: var(--bg);
+            padding: 0.3rem 0.8rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            color: var(--muted);
+        }
+        .info-chip strong { color: var(--text); }
+
+        /* ── Steps Panel ── */
+        .steps-panel {
+            grid-column: 1 / -1;
+            background: var(--surface);
+            border-radius: 12px;
+            padding: 1.5rem;
+            display: none;
+        }
+        .steps-panel.visible { display: block; }
+        .steps-panel h2 { font-size: 1.1rem; color: var(--primary); margin-bottom: 1rem; }
+        .step-list {
+            max-height: 200px;
+            overflow-y: auto;
+            font-size: 0.85rem;
+            font-family: monospace;
+            line-height: 1.6;
+        }
+        .step-list .step {
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+        .step-list .step.active { background: var(--accent); }
+        .step-list .loop-header {
+            color: var(--primary);
+            font-weight: bold;
+            margin-top: 0.5rem;
+        }
+
+        .placeholder {
+            color: var(--muted);
+            font-style: italic;
+            text-align: center;
+            padding: 3rem;
+        }
+        .spinner {
+            width: 40px; height: 40px;
+            border: 3px solid var(--accent);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>&#x25C8; Kolam Generator</h1>
+        <p>Generate traditional South Indian Kolam patterns with symmetry</p>
+    </div>
+
+    <div class="container">
+        <!-- Controls -->
+        <div class="controls">
+            <h2>Settings</h2>
+            <div class="form-group">
+                <label>Grid Size (dots)</label>
+                <select id="gridSize">
+                    <option value="3">3 &times; 3</option>
+                    <option value="4">4 &times; 4</option>
+                    <option value="5" selected>5 &times; 5</option>
+                    <option value="6">6 &times; 6</option>
+                    <option value="7">7 &times; 7</option>
+                    <option value="8">8 &times; 8</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Symmetry</label>
+                <select id="symmetry">
+                    <option value="none">None</option>
+                    <option value="2-fold">2-fold (180&deg;)</option>
+                    <option value="4-fold" selected>4-fold (90&deg;)</option>
+                    <option value="8-fold">8-fold (Full D4)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Target Loops (blank = any)</label>
+                <input type="number" id="targetLoops" min="1" max="50" placeholder="Any">
+            </div>
+            <div class="form-group">
+                <label>Seed (blank = random)</label>
+                <input type="number" id="seed" placeholder="Random">
+            </div>
+
+            <button class="btn btn-primary" id="generateBtn" onclick="generateKolam()">
+                Generate Kolam
+            </button>
+
+            <h2 style="margin-top:0.5rem">Animation</h2>
+            <div class="anim-controls">
+                <button class="btn btn-secondary" onclick="animPlay()">&#9654; Play</button>
+                <button class="btn btn-secondary" onclick="animPause()">&#10074;&#10074;</button>
+                <button class="btn btn-secondary" onclick="animStep()">&#9654;|</button>
+                <button class="btn btn-secondary" onclick="animReset()">&#8634;</button>
+            </div>
+            <div class="form-group">
+                <label>Speed</label>
+                <input type="range" id="speed" min="1" max="100" value="50">
+            </div>
+
+            <button class="btn btn-secondary" onclick="downloadSVG()">
+                &#11015; Download SVG
+            </button>
+        </div>
+
+        <!-- Canvas -->
+        <div class="canvas-area">
+            <div class="svg-container" id="svgContainer">
+                <div class="placeholder">Click <strong>Generate Kolam</strong> to create a pattern</div>
+            </div>
+            <div class="info-bar" id="infoBar" style="display:none">
+                <span class="info-chip">Grid: <strong id="infoGrid">-</strong></span>
+                <span class="info-chip">Symmetry: <strong id="infoSym">-</strong></span>
+                <span class="info-chip">Loops: <strong id="infoLoops">-</strong></span>
+                <span class="info-chip">Time: <strong id="infoTime">-</strong></span>
+            </div>
+        </div>
+
+        <!-- Drawing Steps -->
+        <div class="steps-panel" id="stepsPanel">
+            <h2>Drawing Steps</h2>
+            <div class="step-list" id="stepList"></div>
+        </div>
+    </div>
+
+    <script>
+        let currentSvg = '';
+        let strokeOrder = [];
+        let animTimer = null;
+        let animIndex = 0;
+        let allSegments = [];
+
+        async function generateKolam() {
+            const btn = document.getElementById('generateBtn');
+            const container = document.getElementById('svgContainer');
+            btn.disabled = true;
+            btn.textContent = 'Generating...';
+            container.innerHTML = '<div class="spinner"></div>';
+
+            const size = parseInt(document.getElementById('gridSize').value);
+            const sym = document.getElementById('symmetry').value;
+            const loopsInput = document.getElementById('targetLoops').value;
+            const seedInput = document.getElementById('seed').value;
+
+            const body = {
+                rows: size,
+                cols: size,
+                symmetry: sym,
+                target_loops: loopsInput ? parseInt(loopsInput) : null,
+                seed: seedInput ? parseInt(seedInput) : null,
+                spacing: 60,
+            };
+
+            try {
+                const resp = await fetch('/api/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const data = await resp.json();
+
+                if (data.success) {
+                    currentSvg = data.svg;
+                    strokeOrder = data.stroke_order || [];
+                    container.innerHTML = data.svg;
+
+                    // Show all segments immediately
+                    allSegments = container.querySelectorAll('.kolam-seg');
+                    allSegments.forEach(seg => seg.setAttribute('opacity', '1'));
+
+                    // Update info
+                    document.getElementById('infoBar').style.display = 'flex';
+                    document.getElementById('infoGrid').textContent = data.grid_size;
+                    document.getElementById('infoSym').textContent = data.symmetry;
+                    document.getElementById('infoLoops').textContent = data.loops;
+                    document.getElementById('infoTime').textContent = data.time + 's';
+
+                    // Build step list
+                    buildStepList();
+                } else {
+                    container.innerHTML = `<div class="placeholder">Failed: ${data.error}</div>`;
+                }
+            } catch (err) {
+                container.innerHTML = `<div class="placeholder">Error: ${err.message}</div>`;
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Generate Kolam';
+        }
+
+        function buildStepList() {
+            const panel = document.getElementById('stepsPanel');
+            const list = document.getElementById('stepList');
+            list.innerHTML = '';
+
+            if (strokeOrder.length === 0) {
+                panel.classList.remove('visible');
+                return;
+            }
+
+            panel.classList.add('visible');
+            strokeOrder.forEach((loop, li) => {
+                const header = document.createElement('div');
+                header.className = 'loop-header';
+                header.textContent = `Loop ${li + 1} (${loop.length} segments)`;
+                list.appendChild(header);
+
+                loop.forEach((step, si) => {
+                    const div = document.createElement('div');
+                    div.className = 'step';
+                    div.id = `step-${li}-${si}`;
+                    div.textContent = `${step.step}. ${step.instruction}`;
+                    list.appendChild(div);
+                });
+            });
+        }
+
+        function animReset() {
+            if (animTimer) { clearInterval(animTimer); animTimer = null; }
+            animIndex = 0;
+            allSegments.forEach(seg => seg.setAttribute('opacity', '0'));
+            document.querySelectorAll('.step.active').forEach(s => s.classList.remove('active'));
+        }
+
+        function animStep() {
+            if (animIndex >= allSegments.length) return;
+            const seg = allSegments[animIndex];
+            seg.setAttribute('opacity', '1');
+
+            // Highlight step
+            const loop = seg.getAttribute('data-loop');
+            const step = seg.getAttribute('data-step');
+            document.querySelectorAll('.step.active').forEach(s => s.classList.remove('active'));
+            const stepEl = document.getElementById(`step-${loop}-${step}`);
+            if (stepEl) {
+                stepEl.classList.add('active');
+                stepEl.scrollIntoView({ block: 'nearest' });
+            }
+
+            animIndex++;
+        }
+
+        function animPlay() {
+            if (animTimer) return;
+            const speed = parseInt(document.getElementById('speed').value);
+            const interval = Math.max(10, 500 - speed * 4.5);
+            animTimer = setInterval(() => {
+                if (animIndex >= allSegments.length) {
+                    clearInterval(animTimer);
+                    animTimer = null;
+                    return;
+                }
+                animStep();
+            }, interval);
+        }
+
+        function animPause() {
+            if (animTimer) { clearInterval(animTimer); animTimer = null; }
+        }
+
+        function downloadSVG() {
+            if (!currentSvg) return;
+            // Make all segments visible for download
+            const temp = document.createElement('div');
+            temp.innerHTML = currentSvg;
+            temp.querySelectorAll('.kolam-seg').forEach(s => s.setAttribute('opacity', '1'));
+            const blob = new Blob([temp.innerHTML], { type: 'image/svg+xml' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'kolam.svg';
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>
