@@ -16,3 +16,6 @@ scipy>=1.11
 # -- Phase 8: ML (install separately — large) --
 # pip install torch
 # torch>=2.0
+
+# -- Optional: round-trip tests/evaluation (render SVG to PNG) --
+# cairosvg>=2.7

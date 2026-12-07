@@ -96,8 +96,15 @@ def evaluate_on_dataset(
     method: str = "classical",
     max_images: int | None = None,
     cnn_model_path: str = "models/tile_cnn.pth",
+    split: str | None = "val",
 ) -> EvaluationMetrics:
     """Evaluate the analyzer on a labeled dataset.
+
+    NOTE: earlier versions scored EVERY label file, so training images were mixed
+    into the reported accuracy. `split` now defaults to "val"; pass split=None to
+    reproduce the old behaviour. For the full honest protocol (oracle grid,
+    end-to-end, true-symmetry metric, confidence intervals) use
+    analyzer/evaluate_v2.py.
 
     Args:
         dataset_dir: Path to dataset with images/ and labels/ dirs.
@@ -120,6 +127,9 @@ def evaluate_on_dataset(
         raise FileNotFoundError(f"Labels not found at {labels_dir}")
 
     label_files = sorted(labels_dir.glob("*.json"))
+    if split is not None:
+        label_files = [lf for lf in label_files
+                       if json.loads(lf.read_text(encoding="utf-8")).get("split", "train") == split]
     if max_images:
         label_files = label_files[:max_images]
 

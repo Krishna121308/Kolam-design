@@ -63,6 +63,26 @@ class DatasetConfig:
     line_colors: list[str] = field(default_factory=lambda: [
         "#000000", "#333333", "#f5f5f5", "#e94560"
     ])
+    # Minimum CIE-Lab distance between line colour and background. Pairs below
+    # this (e.g. near-white line on white paper, dark grey on dark navy) give
+    # lines that are practically invisible, i.e. unlearnable labels.
+    min_contrast_lab: float = 40.0
+    # Dot colours to sample. "same" = dots drawn in the line colour, as with
+    # real rice-flour Kolams. Always-red dots would let a colour filter find
+    # them, which real images do not allow.
+    dot_colors: list[str] = field(default_factory=lambda: ["#e94560", "same"])
+
+
+def lab_distance(hex_a: str, hex_b: str) -> float:
+    """CIE-Lab (OpenCV 8-bit scale) distance between two #rrggbb colours."""
+    import cv2
+
+    def lab(h: str) -> np.ndarray:
+        h = h.lstrip("#")
+        bgr = np.array([[[int(h[i:i + 2], 16) for i in (4, 2, 0)]]], dtype=np.uint8)
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB).astype(float)[0, 0]
+
+    return float(np.linalg.norm(lab(hex_a) - lab(hex_b)))
 
 
 # ─────────────────────────────────────────────
@@ -143,18 +163,29 @@ def _render_to_pil(
     bg_color: str,
     line_color: str,
     line_width: float,
-) -> Image.Image:
+    dot_color: str | None = None,
+) -> tuple[Image.Image, dict]:
     """Render a KolamGrid to a PIL Image.
 
     Uses matplotlib to render, then converts to PIL.
+
+    Returns (image, geom) where geom = {"origin": (x, y), "spacing": s} gives the
+    EXACT pixel position of dot (0, 0) and the dot-to-dot distance in the final
+    image_size x image_size image. It is read from the matplotlib axes transform
+    after tight_layout(), so it stays correct no matter how the layout is padded.
+    (The old code assumed a fixed 0.5*spacing margin, which ignored tight_layout
+    and made every stored cell box ~8% too large and ~7 px off.)
     """
     from kolam.renderer import render as mpl_render, COLORS
 
     # Temporarily override colors
     old_bg = COLORS["background"]
     old_curve = COLORS["curve"]
+    old_dot = COLORS["dot"]
     COLORS["background"] = bg_color
     COLORS["curve"] = line_color
+    if dot_color:
+        COLORS["dot"] = dot_color
 
     fig = mpl_render(
         grid,
@@ -168,6 +199,7 @@ def _render_to_pil(
     fig.canvas.draw()
     buf = fig.canvas.buffer_rgba()
     arr = np.asarray(buf)
+    geom = _measure_geometry(fig, grid.spacing, arr.shape[1], arr.shape[0], image_size)
     img = Image.fromarray(arr)
     img = img.resize((image_size, image_size), Image.LANCZOS)
     plt.close(fig)
@@ -175,48 +207,77 @@ def _render_to_pil(
     # Restore colors
     COLORS["background"] = old_bg
     COLORS["curve"] = old_curve
+    COLORS["dot"] = old_dot
 
-    return img
+    return img, geom
+
+
+def _measure_geometry(fig, spacing: float, w_px: int, h_px: int, image_size: int) -> dict:
+    """Pixel position of dot (0,0) and dot spacing, in image_size coordinates."""
+    ax = fig.axes[0]
+    (x0, y0), (x1, _) = ax.transData.transform([(0.0, 0.0), (spacing, 0.0)])
+    # display coords have y pointing UP; image coords have y pointing DOWN
+    y0_img = h_px - y0
+    sx = image_size / w_px
+    sy = image_size / h_px
+    return {"origin": (float(x0 * sx), float(y0_img * sy)),
+            "spacing": float((x1 - x0) * sx)}
+
+
+def _rotate_point(x: float, y: float, angle_deg: float, size: int) -> tuple[float, float]:
+    """Where a pixel goes under PIL's Image.rotate(angle) (counter-clockwise, centre)."""
+    import math
+    a = math.radians(angle_deg)
+    cx = cy = size / 2.0
+    dx, dy = x - cx, y - cy
+    return (cx + dx * math.cos(a) + dy * math.sin(a),
+            cy - dx * math.sin(a) + dy * math.cos(a))
 
 
 def _compute_cell_bboxes(
     grid: KolamGrid,
     image_size: int,
+    geom: dict | None = None,
+    rotation_deg: float = 0.0,
 ) -> list[dict]:
-    """Compute bounding boxes for each cell in image coordinates.
+    """Per-cell labels in the FINAL image's pixel coordinates.
 
-    Maps tile grid positions to pixel coordinates in the rendered image.
+    Each entry has:
+      "bbox":    [x1, y1, x2, y2] axis-aligned box around the (possibly rotated) cell
+      "corners": [[x,y] x4] TL, TR, BR, BL of the true dot-to-dot cell. Use these with
+                 a perspective transform to get a rectified crop when the image is rotated.
+
+    geom comes from _render_to_pil (exact). If it is None we fall back to the old
+    0.5*spacing-margin approximation (kept only for backward compatibility).
     """
-    # The renderer uses spacing and a padding of 0.5*spacing
-    spacing = grid.spacing
-    pad = spacing * 0.5
-    total_w = (grid.cols - 1) * spacing + 2 * pad
-    total_h = (grid.rows - 1) * spacing + 2 * pad
-
-    scale_x = image_size / total_w
-    scale_y = image_size / total_h
+    if geom is None:
+        pad = grid.spacing * 0.5
+        total = (grid.cols - 1) * grid.spacing + 2 * pad
+        sc = image_size / total
+        ox, oy, sp = pad * sc, pad * sc, grid.spacing * sc
+    else:
+        (ox, oy), sp = geom["origin"], geom["spacing"]
 
     cells = []
     for r in range(grid.tile_rows):
         for c in range(grid.tile_cols):
-            # Cell bounds in Kolam coordinates
-            x1 = c * spacing + pad
-            y1 = r * spacing + pad
-            x2 = (c + 1) * spacing + pad
-            y2 = (r + 1) * spacing + pad
-
-            # Convert to pixel coordinates
+            quad = [
+                (ox + c * sp, oy + r * sp),
+                (ox + (c + 1) * sp, oy + r * sp),
+                (ox + (c + 1) * sp, oy + (r + 1) * sp),
+                (ox + c * sp, oy + (r + 1) * sp),
+            ]
+            if rotation_deg:
+                quad = [_rotate_point(x, y, rotation_deg, image_size) for x, y in quad]
+            xs = [q[0] for q in quad]
+            ys = [q[1] for q in quad]
             cells.append({
                 "cell": [r, c],
                 "tile": grid.get_tile(r, c).value,
-                "bbox": [
-                    int(x1 * scale_x),
-                    int(y1 * scale_y),
-                    int(x2 * scale_x),
-                    int(y2 * scale_y),
-                ],
+                "bbox": [int(round(min(xs))), int(round(min(ys))),
+                         int(round(max(xs))), int(round(max(ys)))],
+                "corners": [[round(x, 2), round(y, 2)] for x, y in quad],
             })
-
     return cells
 
 
@@ -280,8 +341,10 @@ def generate_dataset(config: DatasetConfig) -> dict:
         line_color = rng.choice(config.line_colors)
 
         # Ensure contrast
-        if bg_color == line_color:
+        if lab_distance(bg_color, line_color) < config.min_contrast_lab:
             continue
+        dot_choice = rng.choice(config.dot_colors)
+        dot_color = line_color if dot_choice == "same" else dot_choice
 
         line_width = rng.uniform(*config.line_thickness_range)
 
@@ -306,7 +369,7 @@ def generate_dataset(config: DatasetConfig) -> dict:
             continue
 
         # Render to image
-        img = _render_to_pil(grid, config.image_size, bg_color, line_color, line_width)
+        img, geom = _render_to_pil(grid, config.image_size, bg_color, line_color, line_width, dot_color)
 
         # Apply augmentations
         aug_record = AugmentationRecord()
@@ -322,7 +385,8 @@ def generate_dataset(config: DatasetConfig) -> dict:
         img.save(str(img_path))
 
         # Compute cell bounding boxes
-        cell_bboxes = _compute_cell_bboxes(grid, config.image_size)
+        rot = next((a["angle"] for a in aug_record.applied if a["type"] == "rotation"), 0.0)
+        cell_bboxes = _compute_cell_bboxes(grid, config.image_size, geom, rot)
 
         # Save label JSON
         label = {
@@ -342,6 +406,7 @@ def generate_dataset(config: DatasetConfig) -> dict:
                 "height": config.image_size,
                 "background": bg_color,
                 "line_color": line_color,
+                "dot_color": dot_color,
                 "line_thickness": round(line_width, 1),
             },
             "augmentations": aug_record.to_list(),

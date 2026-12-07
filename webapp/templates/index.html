@@ -176,6 +176,7 @@
     <div class="header">
         <h1>&#x25C8; Kolam Generator</h1>
         <p>Generate traditional South Indian Kolam patterns with symmetry</p>
+        <p style="margin-top:.5rem"><a href="/analyze" style="color:var(--primary)">Analyzer</a> &nbsp;|&nbsp; <a href="/label" style="color:var(--primary)">Labelling tool</a></p>
     </div>
 
     <div class="container">
@@ -183,14 +184,20 @@
         <div class="controls">
             <h2>Settings</h2>
             <div class="form-group">
-                <label>Grid Size (dots)</label>
+                <label>Size (cells per side)</label>
                 <select id="gridSize">
-                    <option value="3">3 &times; 3</option>
-                    <option value="4">4 &times; 4</option>
-                    <option value="5" selected>5 &times; 5</option>
-                    <option value="6">6 &times; 6</option>
-                    <option value="7">7 &times; 7</option>
-                    <option value="8">8 &times; 8</option>
+                    <option value="6">6 (13 dots)</option>
+                    <option value="8" selected>8 (25 dots)</option>
+                    <option value="10">10 (41 dots)</option>
+                    <option value="12">12 (61 dots)</option>
+                    <option value="14">14 (85 dots)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Shape</label>
+                <select id="shape">
+                    <option value="diamond" selected>Diamond (classic rangoli outline)</option>
+                    <option value="square">Square block of dots</option>
                 </select>
             </div>
             <div class="form-group">
@@ -272,16 +279,16 @@
             const seedInput = document.getElementById('seed').value;
 
             const body = {
-                rows: size,
-                cols: size,
+                size: size,
                 symmetry: sym,
                 target_loops: loopsInput ? parseInt(loopsInput) : null,
                 seed: seedInput ? parseInt(seedInput) : null,
-                spacing: 60,
+                shape: document.getElementById('shape').value,
+                orientation: 'diamond',
             };
 
             try {
-                const resp = await fetch('/api/generate', {
+                const resp = await fetch('/api/kolam', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body),

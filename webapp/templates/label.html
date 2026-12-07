@@ -218,6 +218,16 @@
         </div>
         <div id="uploadMsg"></div>
 
+        <h2 style="margin-top:0">Diamond kolam (recommended)</h2>
+        <p class="help-text">For real photos of classic pulli kolams: finds the dots, fits the diamond grid
+            and guesses every cell. You only <b>click the cells it got wrong</b>
+            (ring &harr; cross). Yellow outline = low confidence.</p>
+        <button class="btn btn-primary btn-block" id="autofitBtn" onclick="autoFit()">Auto-fit diamond grid</button>
+        <div id="sikkuInfo" class="help-text" style="margin:8px 0"></div>
+        <button class="btn btn-success btn-block" id="saveSikkuBtn" onclick="saveSikku()" style="display:none">Save diamond labels</button>
+        <button class="btn btn-secondary btn-block" id="exitSikkuBtn" onclick="exitSikku()" style="display:none;margin-top:6px">Back to square grid</button>
+        <div id="sikkuMsg"></div>
+        <hr style="border:0;border-top:1px solid #2a2a4a;margin:16px 0">
         <h2 style="margin-top:16px;">2. Adjust Grid</h2>
         <div class="control-group">
             <label>Dot Rows</label>
@@ -260,7 +270,7 @@
         <p class="help-text">
             Click a tile type above, then click cells on the image to assign.
             Right-click a cell to clear it.
-            Use <b>Shift+scroll</b> on spacing to fine-tune.
+            <b>Drag</b> the picture to move the grid, <b>scroll</b> to resize it (Shift = fine), <b>arrow keys</b> to nudge.
         </p>
 
         <h2 style="margin-top:16px;">4. Save</h2>
@@ -353,6 +363,7 @@
     }
 
     function loadImage(filename) {
+        if (sikku) { sikku = null; ['saveSikkuBtn','exitSikkuBtn'].forEach(id => document.getElementById(id).style.display = 'none'); document.getElementById('sikkuInfo').textContent = ''; }
         currentImage = filename;
         loadedImg = new Image();
         loadedImg.onload = () => {
@@ -385,9 +396,173 @@
         else document.getElementById('btn-curveb').classList.add('active');
     }
 
+
+    // ─── Diamond mode state ───
+    let sikku = null;            // {cells:[{i,j,quad,tile,confidence,orig}], dots:[[x,y]]}
+    const LOWCONF = 0.12;
+
+    function redraw() {
+        if (sikku && loadedImg) { redrawSikku(); return; }
+        redrawLegacy();
+    }
+
+    function canvasPos(e) {
+        const r = canvas.getBoundingClientRect();
+        return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+    }
+
+    // ─── Square grid: drag to move, wheel to resize, arrow keys to nudge ───
+    let drag = null, dragMoved = false;
+    canvas.addEventListener('mousedown', (e) => {
+        if (!loadedImg || sikku || e.button !== 0) return;
+        const p = canvasPos(e);
+        drag = { x: p.x, y: p.y,
+                 ox: parseInt(document.getElementById('originX').value),
+                 oy: parseInt(document.getElementById('originY').value) };
+        dragMoved = false;
+    });
+    window.addEventListener('mousemove', (e) => {
+        if (!drag) return;
+        const p = canvasPos(e);
+        const dx = p.x - drag.x, dy = p.y - drag.y;
+        if (!dragMoved && Math.hypot(dx, dy) < 5) return;       // below 5px it is still a click
+        dragMoved = true;
+        document.getElementById('originX').value = Math.round(drag.ox + dx);
+        document.getElementById('originY').value = Math.round(drag.oy + dy);
+        redraw();
+    });
+    window.addEventListener('mouseup', () => { drag = null; });
+    canvas.addEventListener('wheel', (e) => {
+        if (!loadedImg || sikku) return;
+        e.preventDefault();
+        const el = document.getElementById('spacing');
+        const step = e.shiftKey ? 1 : 3;
+        el.value = Math.max(10, Math.min(500, parseInt(el.value) + (e.deltaY < 0 ? step : -step)));
+        redraw();
+    }, { passive: false });
+    window.addEventListener('keydown', (e) => {
+        if (!loadedImg || sikku) return;
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+        const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+        if (!k) return;
+        e.preventDefault();
+        const s = e.shiftKey ? 10 : 1;
+        const ox = document.getElementById('originX'), oy = document.getElementById('originY');
+        ox.value = parseInt(ox.value) + k[0] * s; oy.value = parseInt(oy.value) + k[1] * s;
+        redraw();
+    });
+
+    // ─── Diamond mode ───
+    function pointInQuad(x, y, q) {
+        let inside = false;
+        for (let a = 0, b = 3; a < 4; b = a++) {
+            const xi = q[a][0], yi = q[a][1], xj = q[b][0], yj = q[b][1];
+            if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+        }
+        return inside;
+    }
+
+    async function autoFit() {
+        if (!currentImage) { showMsg('sikkuMsg', 'Upload or choose an image first.', 'error'); return; }
+        const btn = document.getElementById('autofitBtn');
+        btn.disabled = true; btn.textContent = 'Fitting...';
+        try {
+            const resp = await fetch('/api/label/autofit', { method: 'POST',
+                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: currentImage }) });
+            const data = await resp.json();
+            if (!data.success) {
+                sikku = null;
+                showMsg('sikkuMsg', (data.error || 'Auto-fit failed.') + ' Try cropping the picture tighter around the kolam.', 'error');
+                document.getElementById('sikkuInfo').textContent = '';
+                redraw();
+            } else {
+                data.cells.forEach(c => c.orig = c.tile);
+                sikku = data;
+                document.getElementById('saveSikkuBtn').style.display = 'block';
+                document.getElementById('exitSikkuBtn').style.display = 'block';
+                showMsg('sikkuMsg', 'Grid fitted. Click any cell that is wrong, then save.', 'success');
+                updateSikkuInfo();
+                redraw();
+            }
+        } catch (err) { showMsg('sikkuMsg', 'Error: ' + err.message, 'error'); }
+        btn.disabled = false; btn.textContent = 'Auto-fit diamond grid';
+    }
+
+    function updateSikkuInfo() {
+        if (!sikku) return;
+        const n = sikku.cells.length, cross = sikku.cells.filter(c => c.tile === '+').length;
+        const changed = sikku.cells.filter(c => c.tile !== c.orig).length;
+        document.getElementById('sikkuInfo').innerHTML =
+            n + ' cells (' + (n - cross) + ' ring, ' + cross + ' cross), ' + sikku.dots_in_region + ' dots.<br>' +
+            'You corrected <b>' + changed + '</b> cell(s).';
+    }
+
+    function redrawSikku() {
+        ctx.drawImage(loadedImg, 0, 0);
+        const lw = Math.max(1, canvas.width / 600);
+        sikku.cells.forEach(c => {
+            const q = c.quad;
+            ctx.beginPath();
+            ctx.moveTo(q[0][0], q[0][1]);
+            for (let k = 1; k < 4; k++) ctx.lineTo(q[k][0], q[k][1]);
+            ctx.closePath();
+            ctx.fillStyle = c.tile === '+' ? 'rgba(255,159,28,0.28)' : 'rgba(6,214,160,0.18)';
+            ctx.fill();
+            ctx.lineWidth = lw * (c.confidence < LOWCONF ? 2.5 : 1);
+            ctx.strokeStyle = c.confidence < LOWCONF ? '#ffe14d' : 'rgba(255,255,255,0.55)';
+            ctx.stroke();
+            if (c.tile !== c.orig) { ctx.lineWidth = lw * 3; ctx.strokeStyle = '#e94560'; ctx.stroke(); }
+            const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold ' + Math.max(10, Math.round(canvas.width / 45)) + 'px Segoe UI';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(c.tile === '+' ? '+' : 'o', cx, cy);
+        });
+        ctx.fillStyle = '#00dc00';
+        sikku.dots.forEach(d => { ctx.beginPath(); ctx.arc(d[0], d[1], Math.max(2, canvas.width / 250), 0, 6.283); ctx.fill(); });
+    }
+
+    function sikkuClick(e) {
+        const p = canvasPos(e);
+        // later cells are drawn on top; test in reverse so the visible one wins
+        for (let k = sikku.cells.length - 1; k >= 0; k--) {
+            const c = sikku.cells[k];
+            if (pointInQuad(p.x, p.y, c.quad)) {
+                c.tile = c.tile === '+' ? 'hug' : '+';
+                updateSikkuInfo(); redraw(); return;
+            }
+        }
+    }
+
+    async function saveSikku() {
+        if (!sikku || !currentImage) return;
+        const body = { image_file: currentImage,
+                       corrected: sikku.cells.filter(c => c.tile !== c.orig).length,
+                       cells: sikku.cells.map(c => ({ i: c.i, j: c.j, quad: c.quad, label: c.tile })) };
+        try {
+            const resp = await fetch('/api/label/save_sikku', { method: 'POST',
+                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await resp.json();
+            showMsg('sikkuMsg', data.success ? 'Saved ' + data.cells_saved + ' cells to ' + data.label_file : data.error,
+                    data.success ? 'success' : 'error');
+            if (data.success) refreshList();
+        } catch (err) { showMsg('sikkuMsg', 'Error: ' + err.message, 'error'); }
+    }
+
+    function exitSikku() {
+        sikku = null;
+        document.getElementById('saveSikkuBtn').style.display = 'none';
+        document.getElementById('exitSikkuBtn').style.display = 'none';
+        document.getElementById('sikkuInfo').textContent = '';
+        redraw();
+    }
+
     // ─── Canvas Click ───
     canvas.addEventListener('click', (e) => {
         if (!loadedImg) return;
+        if (dragMoved) { dragMoved = false; return; }
+        if (sikku) { sikkuClick(e); return; }
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / rect.width;
         const scaleY = canvas.height / rect.height;
@@ -441,7 +616,7 @@
     }
 
     // ─── Drawing ───
-    function redraw() {
+    function redrawLegacy() {
         if (!loadedImg) {
             ctx.fillStyle = '#1a1a2e';
             ctx.fillRect(0, 0, canvas.width, canvas.height);

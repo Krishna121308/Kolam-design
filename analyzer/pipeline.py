@@ -41,6 +41,17 @@ from analyzer.dot_detector import detect_dots, DotDetectionResult
 from analyzer.tile_classifier import (
     extract_cells, classify_grid_classical, classify_grid_cnn,
 )
+from analyzer.lattice_fit import fit_lattice, extract_cells_rectified, LatticeFit
+from analyzer.cell_features import classify_grid_template
+from analyzer.cnn_v2 import classify_cells_cnn_v2, DEFAULT_MODEL as CNN_V2_MODEL
+
+# method names accepted by analyze():
+#   "classical" - original gradient-orientation baseline (kept for comparison;
+#                 it cannot separate the two curved tiles, so it is ~chance)
+#   "template"  - classical template matching on rectified, normalised cells
+#   "cnn"       - original CNN (v1, raw grayscale crops)
+#   "cnn_v2"    - CNN on rectified, polarity/hue-normalised cells
+METHODS = ("classical", "template", "cnn", "cnn_v2")
 
 
 @dataclass
@@ -67,6 +78,7 @@ class AnalysisResult:
     symmetry: SymmetryType = SymmetryType.NONE
 
     # Scores
+    lattice: LatticeFit | None = None
     reconstruction_error: float = 1.0    # 0 = perfect match
     mean_confidence: float = 0.0
     loop_count: int = 0
@@ -99,6 +111,54 @@ class AnalysisResult:
         return "\n".join(lines)
 
 
+def locate_cells(image_path: str | Path, target_size: int = 512):
+    """Steps 1-3 of the pipeline: preprocess -> dots -> lattice -> cell crops.
+
+    Returns (prep, dot_result, lattice_fit_or_None, cells_or_None). cells is None
+    when no usable dot grid was found. Cells are homography-rectified colour
+    crops when the lattice fit succeeds, otherwise axis-aligned grayscale boxes.
+    Split out so evaluation can run dot detection once and compare several
+    tile classifiers on identical crops.
+    """
+    prep = preprocess(image_path, target_size=target_size)
+    dot_result = detect_dots(prep.cleaned, prep.original)
+
+    if dot_result.grid_rows < 2 or dot_result.grid_cols < 2:
+        prep_inv = preprocess(image_path, target_size=target_size, invert=True)
+        dot_inv = detect_dots(prep_inv.cleaned, prep_inv.original)
+        if dot_inv.confidence > dot_result.confidence:
+            dot_result, prep = dot_inv, prep_inv
+
+    if dot_result.grid_rows < 2 or dot_result.grid_cols < 2:
+        return prep, dot_result, None, None
+
+    fit = fit_lattice(dot_result.dot_centers, dot_result.grid_rows,
+                      dot_result.grid_cols, dot_result.spacing)
+    if fit is not None and (fit.support < 0.6 or fit.explained < 0.5):
+        # the "lattice" is mostly empty space / random blobs: refuse instead of inventing a kolam
+        return prep, dot_result, fit, None
+    if fit is not None:
+        cells = extract_cells_rectified(prep.original, fit, size=32)
+    else:
+        cells = extract_cells(prep.gray, dot_result.grid_rows, dot_result.grid_cols,
+                              dot_result.spacing, dot_result.origin, cell_size=32)
+    return prep, dot_result, fit, cells
+
+
+def classify_cells(cells, method: str, cnn_model_path: str | None = None):
+    """Run one tile classifier on a 2-D list of cell crops -> (tiles, confidences)."""
+    if method not in METHODS:
+        raise ValueError(f"Unknown method {method!r}; choose from {METHODS}")
+    gray = lambda rows: [[c if c.ndim == 2 else cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) for c in r] for r in rows]
+    if method == "cnn_v2":
+        return classify_cells_cnn_v2(cells, cnn_model_path or CNN_V2_MODEL)
+    if method == "template":
+        return classify_grid_template(cells)
+    if method == "cnn":
+        return classify_grid_cnn(gray(cells), cnn_model_path or "models/tile_cnn.pth")
+    return classify_grid_classical(gray(cells))
+
+
 def analyze(
     image_path: str | Path,
     method: str = "classical",
@@ -129,49 +189,38 @@ def analyze(
     """
     result = AnalysisResult(image_path=str(image_path), method=method)
 
-    # Step 1: Preprocess
-    prep = preprocess(image_path, target_size=target_size)
+    # Steps 1-3: preprocess, find dots, fit lattice, cut out cells
+    prep, dot_result, fit, cells = locate_cells(image_path, target_size)
     result.preprocess = prep
     result.image_size = prep.target_size
-
-    # Step 2: Detect dots
-    dot_result = detect_dots(prep.cleaned, prep.original)
     result.dot_detection = dot_result
-
-    if dot_result.grid_rows < 2 or dot_result.grid_cols < 2:
-        # Try inverted preprocessing
-        prep_inv = preprocess(image_path, target_size=target_size, invert=True)
-        dot_result = detect_dots(prep_inv.cleaned, prep_inv.original)
-        if dot_result.grid_rows >= 2 and dot_result.grid_cols >= 2:
-            result.dot_detection = dot_result
-            prep = prep_inv
-            result.preprocess = prep
-
-    if dot_result.grid_rows < 2 or dot_result.grid_cols < 2:
-        return result  # Cannot analyze — not enough dots detected
-
+    result.lattice = fit
+    if cells is None:
+        return result  # Cannot analyze - not enough dots detected
     result.grid_rows = dot_result.grid_rows
     result.grid_cols = dot_result.grid_cols
 
-    # Step 3: Extract cells
-    cells = extract_cells(
-        prep.gray,
-        dot_result.grid_rows,
-        dot_result.grid_cols,
-        dot_result.spacing,
-        dot_result.origin,
-        cell_size=32,
-    )
-
     # Step 4: Classify tiles
-    if method == "cnn":
+    if method not in METHODS:
+        raise ValueError(f"Unknown method {method!r}; choose from {METHODS}")
+    if method == "cnn_v2":
         try:
-            tiles, confs = classify_grid_cnn(cells, cnn_model_path)
+            tiles, confs = classify_cells_cnn_v2(cells, cnn_model_path if "v2" in str(cnn_model_path) else CNN_V2_MODEL)
         except Exception:
-            tiles, confs = classify_grid_classical(cells)
+            tiles, confs = classify_grid_template(cells)
+            result.method = "template (cnn_v2 fallback)"
+    elif method == "template":
+        tiles, confs = classify_grid_template(cells)
+    elif method == "cnn":
+        gray_cells = [[c if c.ndim == 2 else cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) for c in row] for row in cells]
+        try:
+            tiles, confs = classify_grid_cnn(gray_cells, cnn_model_path)
+        except Exception:
+            tiles, confs = classify_grid_classical(gray_cells)
             result.method = "classical (cnn fallback)"
     else:
-        tiles, confs = classify_grid_classical(cells)
+        gray_cells = [[c if c.ndim == 2 else cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) for c in row] for row in cells]
+        tiles, confs = classify_grid_classical(gray_cells)
 
     result.predicted_tiles = tiles
     result.tile_confidences = confs
