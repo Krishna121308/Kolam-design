@@ -10,7 +10,7 @@ pytest>=7.4
 flask>=3.0
 
 # -- Phase 7: Computer Vision --
-opencv-python>=4.8
+opencv-python-headless>=4.8
 scipy>=1.11
 
 # -- Phase 8: ML (install separately — large) --

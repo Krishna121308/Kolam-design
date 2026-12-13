@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, mlops]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libgl1 libglib2.0-0 libcairo2
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pytest cairosvg
+          # remove the next line if your tests do not import torch
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Run tests
+        run: pytest tests/ -q
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t kolam-app:ci .

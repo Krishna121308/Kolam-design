@@ -1,0 +1,12 @@
+services:
+  kolam:
+    build: .
+    image: kolam-app:latest
+    ports:
+      - "5000:5000"
+    environment:
+      # read from your shell or .env file; never hardcode real secrets
+      - SECRET_KEY=${SECRET_KEY:-dev-only-change-me}
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
