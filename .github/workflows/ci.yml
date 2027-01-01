@@ -21,13 +21,11 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install -r requirements.txt
-          pip install pytest cairosvg
-          # remove the next line if your tests do not import torch
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt
 
       - name: Run tests
-        run: pytest tests/ -q
+        run: python -m pytest tests/ test_labelling.py -q
 
   docker:
     runs-on: ubuntu-latest

@@ -15,6 +15,7 @@ A web-based **Kolam Analyzer and Generator** built on a shared Python rule engin
 
 ### Mode 1: Kolam Generator (`/`)
 Generates **closed, symmetric sikku kolams**: a ring round every dot, rings linked by crossings into long interlaced curves, with the border curves hugging the outermost dots.
+- Every click without a seed gives a different design; the seed used is shown, and typing it back with the same settings rebuilds that design. Small settings have only a few valid designs, and the page says when they are used up
 - Size (6-14), **shape** (Diamond outline, or Square block of dots like the one on a cloth/rangoli), symmetry (none / mirror / 2 / 4 / 8-fold), optional loop count and seed
 - SVG with a **step-by-step drawing animation** and plain-English instructions
 - Built by `kolam/closed.py` (see "How the generator works")
@@ -55,41 +56,46 @@ The Kolam is the set of **closed loops** traced by following these curve connect
 
 ```
 kolam-project/
-├── kolam/                  # Core engine (Phase 1-3)
+├── kolam/                  # Core engine
+│   ├── closed.py           # Closed-border generator used by the web page (and analyzer rebuild)
 │   ├── models.py           # TileType, Port, KolamGrid, Loop
 │   ├── lattice.py          # Dot grid generation, cell/port positions
-│   ├── tracer.py           # Loop tracing with boundary reflection
-│   ├── validator.py        # Structural validation (4 checks)
-│   ├── symmetry.py         # Symmetry engine (6 types)
-│   ├── generator.py        # Pattern generation with search
+│   ├── tracer.py           # Loop tracing with boundary reflection (legacy engine)
+│   ├── validator.py        # Structural validation
+│   ├── symmetry.py         # Symmetry engine
+│   ├── generator.py        # Legacy tile generator
 │   ├── renderer.py         # Matplotlib rendering
 │   ├── io.py               # JSON save/load
-│   └── dataset.py          # Synthetic dataset generation
-├── analyzer/               # Image analysis (Phase 7-8)
+│   ├── dataset.py          # Synthetic dataset generation
+│   ├── demo.py             # Command-line demo patterns
+│   └── __main__.py         # `python -m kolam`
+├── analyzer/               # Image analysis
+│   ├── sikku.py            # Diamond-lattice analyzer (default on /analyze)
+│   ├── sikku_dots.py       # Dot detector for sikku.py
 │   ├── preprocessing.py    # Resize, threshold, denoise
 │   ├── dot_detector.py     # Contour + HoughCircles dot detection
-│   ├── tile_classifier.py  # Original gradient baseline + CNN v1
-│   ├── cell_features.py    # Polarity/hue-invariant ink map + template classifier
 │   ├── lattice_fit.py      # Homography fit + rectified cell crops
-│   ├── cnn_v2.py           # CNN v2 (rectified, normalised, symmetry-augmented)
-│   ├── stress.py           # Controlled degradations for robustness curves
-│   ├── pipeline.py         # End-to-end analysis pipeline
-│   ├── evaluate.py         # Legacy evaluator (now split-aware)
-│   └── evaluate_v2.py      # Honest evaluation: oracle + end-to-end, CIs, true symmetry
-├── webapp/                 # Web interface (Phase 4, 6)
-│   ├── app.py              # Flask backend with API endpoints
-│   └── templates/
-│       ├── index.html      # Generator UI with animation
-│       ├── analyze.html    # Analyzer UI (upload -> rebuild -> animation)
-│       └── label.html      # Labelling tool UI
-├── datasets/
-│   ├── synthetic/          # Generated training data
-│   └── real/               # Real images + manual labels
-├── tests/                  # 119 unit tests
-├── train_cnn.py            # CNN training script
-├── run_comparison.py       # Classical vs CNN evaluation
-├── run_evaluation.py       # Full evaluation suite
-└── requirements.txt        # Python dependencies
+│   ├── cell_features.py    # Ink map + template classifier
+│   ├── tile_classifier.py  # Gradient baseline + CNN v1
+│   ├── cnn_v2.py           # CNN v2
+│   ├── pipeline.py         # Square-grid analysis pipeline
+│   ├── stress.py           # Controlled degradations
+│   ├── evaluate.py         # Older split-aware evaluator
+│   └── evaluate_v2.py      # Oracle + end-to-end evaluation with confidence intervals
+├── webapp/
+│   ├── app.py              # Flask routes and API
+│   └── templates/          # index.html, analyze.html, label.html
+├── scripts/                # Dataset generation, evaluation and experiment scripts
+├── models/                 # tile_cnn.pth, tile_cnn_v2.pth
+├── datasets/               # synthetic/, synthetic_v2/ (generated, git-ignored), real/
+├── tests/                  # pytest suite; tests/js/ holds the labelling-page UI checks
+├── test_labelling.py       # Labelling-tool flow test (uses temporary folders)
+├── run_comparison.py       # Classifier comparison on the synthetic_v2 val split
+├── run_evaluation.py       # Generator validity + classical analyzer on the older dataset
+├── train_cnn.py            # CNN v1 training script
+├── demo.py                 # End-to-end demo
+├── Dockerfile, docker-compose.yml
+└── requirements.txt
 ```
 
 ---
@@ -97,66 +103,57 @@ kolam-project/
 ## Installation
 
 ```bash
-# Clone the repository
 git clone <repository-url>
 cd kolam-project
 
-# Create virtual environment (recommended)
 python -m venv venv
-venv\Scripts\activate  # Windows
-# source venv/bin/activate  # Linux/Mac
+venv\Scripts\activate          # Windows
+# source venv/bin/activate     # Linux/Mac
 
-# Install dependencies
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # app + test tools
+# pip install -r requirements.txt     # app only
 ```
 
-### Requirements
-- Python 3.10+
-- numpy, matplotlib, Pillow
-- opencv-python, scipy
-- flask
-- torch (for CNN training)
-- pytest (for testing)
+Python 3.11+. `cairosvg` also needs the system Cairo library. Without it some round-trip tests are skipped.
 
 ---
 
 ## Quick Start
 
-### 1. Run the Web App
 ```bash
-python -m webapp.app
-# Open http://localhost:5000 for the Generator
-# Open http://localhost:5000/label for the Labelling Tool
+python -m webapp.app                 # http://localhost:5000  (also /analyze and /label)
+docker compose up --build            # the same app in Docker
+python -m kolam                      # command-line demo patterns (legacy engine)
+python demo.py                       # walk-through of the project
+
+python scripts/gen_dataset_v2.py 1500 7                        # build datasets/synthetic_v2
+python run_comparison.py                                       # compare classifiers on its val split
+python -c "from analyzer.cnn_v2 import train_cnn_v2; train_cnn_v2('datasets/synthetic_v2', epochs=8)"   # retrain CNN v2 (overwrites the model)
 ```
 
-### 2. Generate a Kolam (CLI)
+---
+
+## Configuration and logs
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SECRET_KEY` | random per start | Flask secret key. Docker Compose reads it from `.env`; for `python -m webapp.app` set it in the shell |
+| `FLASK_DEBUG` | off | `1` turns on debug mode for local development |
+| `LOG_DIR` | `logs/` | Where `app.log` is written (rotated at 1 MB) |
+| `LOG_LEVEL` | `INFO` | Logging level |
+
+Each request is logged with an id, status and latency; failures include the reason.
+
+---
+
+## Testing
+
 ```bash
-python -m kolam
-# Generates demo patterns in output/
+python -m pytest tests/ test_labelling.py -q          # 207 tests
+cd /tmp && npm i jsdom && node <project>/tests/js/label_ui.test.js <project>   # 14 UI checks
 ```
 
-### 3. Generate Synthetic Dataset
-```bash
-python -c "from kolam.dataset import generate_dataset; generate_dataset('datasets/synthetic', count=100)"
-```
-
-### 4. Train the CNN
-```bash
-python train_cnn.py
-# Trains on synthetic data, saves to models/tile_cnn.pth
-```
-
-### 5. Run Evaluation
-```bash
-python run_comparison.py
-# Compares classical CV vs CNN on the dataset
-```
-
-### 6. Run Tests
-```bash
-python -m pytest tests/ -v
-# 119 tests covering all engine components
-```
+Last run: 207 passed, 0 failed, 0 skipped (Linux, Python 3.11), plus 14/14 UI checks. The tests write uploads and labels to temporary folders, not to `datasets/real/`.
 
 ---
 
@@ -170,7 +167,7 @@ Why the first generator produced meaningless squiggles: it put random tiles betw
 4. **Cap phase:** of the two ways to pair border ports, the generator keeps a phase under which the drawing is symmetric **and** the caps wrap the dots (checked, not assumed).
 5. **Enclosure rule:** a design is accepted only if every dot has its own region, by flood-filling a raster of the curves.
 6. **Symmetry** by assigning one tile per symmetry orbit.
-7. **Search:** random assignments almost never satisfy the enclosure rule, so it anneals from the valid all-rings design, flipping orbits and keeping only valid designs, maximising "few long loops + plenty of curves".
+7. **Search:** settings with at most 10 free symmetry orbits are checked exhaustively and the seed picks one of the valid designs. For larger ones, random assignments almost never satisfy the enclosure rule, so it anneals from the valid all-rings design, flipping orbits and keeping only valid designs, maximising "few long loops + plenty of curves". With a seed the search runs a fixed number of steps, so the result does not depend on machine speed.
 
 Shapes: `diamond` = a rectangle of cells on the tile grid (outline looks like a diamond after the 45 deg view turn); `square` = a diamond of dots on the tile grid (a square block of dots, like the cloth kolam).
 Observed, not proven: with 2/4/8-fold symmetry the designs found often keep a separate ring or tip loops, so a single loop was found mostly without symmetry.
@@ -210,8 +207,12 @@ Reading it honestly: the **lattice and region fit are right** (shifting it destr
 
 All numbers below are from `datasets/synthetic_v2` (1,500 images, seed 7; models trained on its
 `train` split only) and are measured on its **291 held-out `val` images**. Reproduce with
-`scripts/gen_dataset_v2.py`, `python -c "from analyzer.cnn_v2 import train_cnn_v2 ..."`,
-`scripts/run_evaluation_v2.py` and `scripts/stress_test.py`.
+`scripts/gen_dataset_v2.py`, `run_comparison.py` and `scripts/stress_test.py`.
+
+A re-run on a regenerated copy of the dataset (same script and seed, Python 3.12) gave grid detection 96.9%
+and end-to-end tile accuracy 96.4% for template, CNN v1 and CNN v2, about 1 point below the tables here
+(gradient baseline 33.2%). `output/comparison_results.json` records that run and its library versions. The cause of
+the difference has not been investigated; re-run on your own machine before quoting either set.
 
 ### What the evaluation protocol fixes
 Earlier numbers in this README (27.9% / 69.1% / 13% / 37%, "17% grid accuracy") came from a protocol with four problems:
@@ -261,7 +262,7 @@ Within that model the number of genuine closed loops depends strongly on symmetr
 |---|---|---|---|---|
 | `synthetic` (v1) | 500 | 6,393 | Engine-generated + augmentation; labels repaired by `relabel_bboxes.py` | Legacy |
 | `synthetic_v2` | 1,500 (1,209 train / 291 val) | 20,426 | Engine-generated, min contrast enforced, dots in line colour half the time | Training + validation |
-| Real | 0 | 0 | To be collected with the labelling tool | Testing only |
+| Real | 9 uploaded, 0 labelled | 0 | Uploaded through the labelling tool | Testing only, once labelled |
 
 > Synthetic accuracy says nothing yet about real photos. The synthetic images are clean renders of exactly the tile geometry the classifiers were built for. RQ1 (does synthetic-only training generalise to real Kolams?) is **still unanswered** until real images are labelled.
 
@@ -271,7 +272,9 @@ Within that model the number of genuine closed loops depends strongly on symmetr
 
 **RQ1:** Can synthetic-only training generalise to real Kolam images? - *Open.* Needs the real test set.
 
-**RQ2:** (revised) How do symmetry constraints shape the loop structure? - *See "Loop structure" above.* The original question ("which symmetries permit single-loop Kolams?") has a trivial answer in this model: none, for any grid. Closing the border properly (so curves wrap around the outer dots, as in traditional Kolam) is the main modelling change needed before single-stroke claims can be made.
+**RQ2:** How do symmetry constraints shape the loop structure?
+- *Legacy tile engine:* curves bounce off the edge, so single-loop designs are impossible there (see "Loop structure" above).
+- *Current generator (`kolam/closed.py`):* the border is closed with caps, so curves wrap the outermost dots and every curve is a closed loop. With 2/4/8-fold symmetry the designs found often keep a separate ring or tip loops; single loops were found mostly without symmetry. This is an observation from the search, not a proof or a systematic count. A systematic study across sizes and symmetries is open.
 
 ---
 

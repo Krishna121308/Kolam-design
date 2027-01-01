@@ -14,6 +14,8 @@ Usage:
 import sys
 import os
 import json
+import re
+import subprocess
 import time
 
 sys.path.insert(0, os.getcwd())
@@ -31,6 +33,16 @@ def section(title):
     print(f"  {title}")
     print("=" * 60)
     print()
+
+
+def count_tests():
+    """Number of tests pytest collects (collected, not run)."""
+    out = subprocess.run([sys.executable, "-m", "pytest", "tests", "--collect-only", "-q"],
+                         capture_output=True, text=True).stdout
+    found = re.search(r"(\d+) tests? collected", out)
+    if not found:
+        return "count unavailable (is pytest installed?)"
+    return f"{found.group(1)} collected. Run them with: python -m pytest tests/"
 
 
 def main():
@@ -159,25 +171,21 @@ def main():
     section("PART 4: EVALUATION SUMMARY")
 
     results_path = Path("output/comparison_results.json")
+    comparison = None
     if results_path.exists():
         with open(results_path, "r", encoding="utf-8") as f:
             comparison = json.load(f)
 
-        cl = comparison["classical"]
-        cn = comparison["cnn"]
-
-        print(f"  {'Metric':<30} {'Classical':>10} {'CNN':>10}")
-        print(f"  {'-'*50}")
-        print(f"  {'Grid accuracy':<30} {cl['grid_accuracy']:>9.1f}% {cn['grid_accuracy']:>9.1f}%")
-        print(f"  {'Tile accuracy':<30} {cl['tile_accuracy']:>9.1f}% {cn['tile_accuracy']:>9.1f}%")
-        for tile in ["+", "/", "\\"]:
-            ca = cl["per_tile_accuracy"].get(tile, 0)
-            cna = cn["per_tile_accuracy"].get(tile, 0)
-            name = {"+" : "  CROSS (+)", "/": "  CURVE_A (/)", "\\": "  CURVE_B (\\)"}[tile]
-            print(f"  {name:<30} {ca:>9.1f}% {cna:>9.1f}%")
-        print(f"  {'Symmetry accuracy':<30} {cl['symmetry_accuracy']:>9.1f}% {cn['symmetry_accuracy']:>9.1f}%")
+    if comparison and "split" in comparison:
+        print(f"  Dataset: {comparison['dataset']} [{comparison['split']}], "
+              f"{comparison['images_evaluated']} synthetic images, end to end\n")
+        methods = [m for m in ("classical", "template", "cnn", "cnn_v2") if m in comparison]
+        print(f"  {'Metric':<20}" + "".join(f"{m:>11}" for m in methods))
+        for label, key in (("Grid accuracy", "grid_accuracy"), ("Tile accuracy", "tile_accuracy"),
+                           ("Exact kolam", "exact_kolam_rate"), ("Symmetry accuracy", "symmetry_accuracy")):
+            print(f"  {label:<20}" + "".join(f"{comparison[m][key]:>10.1f}%" for m in methods))
     else:
-        print("  Comparison results not found. Run: python run_comparison.py")
+        print("  No current comparison results. Run: python run_comparison.py")
 
     # ─── Part 5: Project Summary ───
     section("PART 5: PROJECT STATUS")
@@ -205,9 +213,8 @@ def main():
     print(f"    Labelling Tool: http://localhost:5000/label")
     print(f"    Start with:     python -m webapp.app")
 
-    # Test count
-    test_files = list(Path("tests").glob("test_*.py"))
-    print(f"\n  Tests: {len(test_files)} test files (119 tests)")
+    # Test count: asked from pytest, so it cannot go stale
+    print(f"\n  Tests: {count_tests()}")
 
     print()
     section("DEMO COMPLETE")
