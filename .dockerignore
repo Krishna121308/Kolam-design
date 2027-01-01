@@ -1,0 +1,14 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.env
+mlruns
+logs
+.pytest_cache
+
+# MLflow runs and models
+mlflow.db
+mlartifacts/
+output/mlflow_models/

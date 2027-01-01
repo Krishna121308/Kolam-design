@@ -27,11 +27,13 @@ Tiles: "+" CROSS (two straight lines crossing), "/" CURVE_A (arcs N-E and S-W),
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import math
 import random
 import time
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -386,8 +388,74 @@ def _tiles_from(orbs, choice, N, lattice="full"):
     return tiles
 
 
+# ------------------------------------------------------- identity / small spaces
+EXHAUSTIVE_MAX_FREE = 10          # up to 2**10 choices: check every one instead of sampling
+
+
+def design_fingerprint(design):
+    """ID of the drawn curves. Rotated or mirrored copies of a drawing get the same ID."""
+    N = design.n
+    maps = []
+    for mirror in (False, True):
+        for turns in range(4):
+            def move(x, y, mirror=mirror, turns=turns):
+                x = N - x if mirror else x
+                for _ in range(turns):
+                    x, y = N - y, x
+                return x, y
+            maps.append(move)
+    forms = [sorted(tuple(sorted((port_from_xy(*m(*port_xy(a.p))), port_from_xy(*m(*port_xy(a.q))))))
+                    for a in design.arcs) for m in maps]
+    return hashlib.sha1(repr(min(forms)).encode()).hexdigest()[:16]
+
+
+def _free_orbits(N, symmetry, lattice, shape, border):
+    layout = make_layout(N, lattice, shape, border)
+    return sum(c for _, c in orbits(N, symmetry, layout.cells))
+
+
+@functools.lru_cache(maxsize=64)
+def _all_designs(N, symmetry, target_loops, min_curved, shape, border):
+    """Every distinct valid checker-lattice design for a small search space (cached)."""
+    layout = make_layout(N, "checker", shape, border)
+    cells, dots = sorted(layout.cells), layout.dots
+    orbs = orbits(N, symmetry, layout.cells)
+    base = _tiles_from(orbs, [False] * len(orbs), N, "checker")
+    phases = [0, 1] if symmetry == "none" else symmetric_phases(base, symmetry, cells)
+    start = _tiles_from(orbs, [True] * len(orbs), N, "checker")
+    phase = next((ph for ph in phases if enclosure(build_arcs(start, ph, cells), N, dots=dots)[0]), None)
+    if phase is None:
+        return ()
+    found = {}
+    free = [k for k, (_, can_curve) in enumerate(orbs) if can_curve]
+    for bits in range(2 ** len(free)):
+        choice = [False] * len(orbs)
+        for b, k in enumerate(free):
+            choice[k] = bool(bits >> b & 1)
+        tiles = _tiles_from(orbs, choice, N, "checker")
+        arcs = build_arcs(tiles, phase, cells)
+        if not enclosure(arcs, N, dots=dots)[0]:
+            continue
+        loops = trace_loops(arcs)
+        sc, curved = _score(tiles, loops, arcs)
+        if curved < min_curved or (target_loops is not None and len(loops) != target_loops):
+            continue
+        d = Design(N, symmetry, tiles, phase, arcs, loops, sc, curved, dots=dots,
+                   cells=layout.cells, shape=shape, lattice="checker")
+        found.setdefault(design_fingerprint(d), d)
+    return tuple(found[key] for key in sorted(found))
+
+
+def all_designs(n, symmetry, target_loops=None, shape="diamond", min_curved=0.35, border="tight"):
+    """All distinct valid designs if the search space is small enough to check completely, else None."""
+    if _free_orbits(n, symmetry, "checker", shape, border) > EXHAUSTIVE_MAX_FREE:
+        return None
+    return _all_designs(n, symmetry, target_loops, min_curved, shape, border)
+
+
 def generate_design(n, symmetry="4-fold", target_loops=None, seed=None, time_budget=4.0,
-                    min_curved=0.35, lattice="checker", shape="diamond", border="tight"):
+                    min_curved=0.35, lattice="checker", shape="diamond", border="tight",
+                    iterations=None):
     """Constrained random search for a valid, symmetric, curvy design.
 
     n is the number of cells per side of the extended grid (checker lattice) or the
@@ -398,6 +466,10 @@ def generate_design(n, symmetry="4-fold", target_loops=None, seed=None, time_bud
     dots" gives one ring per dot. Turning cells into CROSS links neighbouring rings
     into long curves. This is the way sikku kolam is built by hand.
     "full" lattice: dots on every vertex; valid designs are woven grids.
+
+    Small search spaces are enumerated completely and the seed picks one of the valid
+    designs. Larger ones are annealed; with a seed the search runs a fixed number of
+    iterations (scaled by time_budget), so the same seed gives the same design.
 
     The search keeps only designs in which every dot has its own region, anneals on
     a score (few long loops, plenty of curves), and returns the best Design or None.
@@ -414,6 +486,14 @@ def generate_design(n, symmetry="4-fold", target_loops=None, seed=None, time_bud
     if shape not in SHAPES:
         raise ValueError("shape must be 'diamond' or 'square'")
     rng = random.Random(seed)
+    if lattice == "checker":
+        pool = all_designs(N, symmetry, target_loops, shape, min_curved, border)
+        if pool is not None:
+            if not pool:
+                return None
+            return replace(rng.choice(pool), seed=seed, tried=len(pool))
+    if iterations is None and seed is not None:       # a seed must not depend on how fast the machine is
+        iterations = max(200, int(time_budget * 9000 / N ** 1.5))
     layout = make_layout(N, lattice, shape, border)
     cells, dots = sorted(layout.cells), layout.dots
     orbs = orbits(N, symmetry, layout.cells)
@@ -447,9 +527,9 @@ def generate_design(n, symmetry="4-fold", target_loops=None, seed=None, time_bud
     cur_choice = start
     best, tried = None, 0
     t0 = time.time()
-    while time.time() - t0 < time_budget:
+    while (tried < iterations) if iterations is not None else (time.time() - t0 < time_budget):
+        frac = tried / iterations if iterations is not None else (time.time() - t0) / time_budget
         tried += 1
-        frac = (time.time() - t0) / time_budget
         temp = 1.5 * (1 - frac) + 0.05
         cand_choice = list(cur_choice)
         for _ in range(1 if rng.random() < 0.7 else 2):

@@ -1,5 +1,26 @@
 # Changes in this update
 
+## Update 6: MLflow experiment tracking
+- `scripts/mlflow_train.py` records training and evaluation runs for CNN v1 and v2.
+- `mlflow` added to `requirements-dev.txt`; the run database and artifacts are git-ignored.
+
+## Update 5: logging, configuration, pinned versions
+- Application log in `logs/app.log` and the console: request id, status, latency, failure reason, tracebacks.
+- `SECRET_KEY` is read from the environment; debug mode is off unless `FLASK_DEBUG=1`.
+- Dependencies pinned; torch listed; test tools moved to `requirements-dev.txt`.
+- CI and Docker install the CPU build of torch first; CI also runs `test_labelling.py`.
+- 207 tests passed (Linux, Python 3.11).
+
+Test counts below in Updates 1-3 are the counts at the time of each update.
+Current: **202 passed, 0 failed, 0 skipped** (`python -m pytest tests/ test_labelling.py`) and 14 JS UI checks.
+
+## Update 4: reliability fixes
+- **Animation no longer scrolls the page** (`scrollIntoView` replaced by scrolling only the step list). Generating a new kolam stops the running animation; playing a fully drawn kolam now starts from an empty canvas.
+- **New design on every click:** small search spaces are enumerated, the page sends the designs already shown, and the API reports when none are left.
+- **Seeds reproduce:** seeded searches run a fixed number of steps instead of a time limit. Seeds from before this update give different designs.
+- `run_comparison.py` uses the `synthetic_v2` val split, all four classifiers and the `evaluate_v2` protocol.
+- Labelling tests use temporary folders; `datasets/synthetic_v2/` is git-ignored; `demo.py` reads the test count from pytest.
+
 ## Update 3: your cloth kolam + labelling tool (reported: "analyzer not working", "can't move the squares")
 - **Analyzer style was set to "Square grid tiles (legacy)"** in your screenshot, which gives the old "Could not find a regular dot grid" message. In the diamond style your cloth kolam *also* failed, for a deeper reason: it is a **square block of dots**, which on the tile grid is a diamond-shaped region, and the model only supported full rectangles (hence "lattice spans 18-20 cells").
 - **Model generalised to any region** (`kolam/closed.py`: `boundary_cycles`, `Layout`, `make_layout`, shapes `diamond`/`square`). Generator has a **Shape** option; the Analyzer builds the region from the detected dots.
