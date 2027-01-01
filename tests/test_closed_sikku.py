@@ -268,18 +268,18 @@ def test_api_kolam_shape_param(client):
 
 # ----------------------------------------------------------- labelling API (diamond mode)
 @pytest.fixture()
-def labelling(client, tmp_path):
-    """Upload a rendered kolam through the labelling API; clean up the files afterwards."""
-    from webapp.app import REAL_IMAGES_DIR, REAL_LABELS_DIR
+def labelling(client, tmp_path, monkeypatch):
+    """Upload a rendered kolam through the labelling API, into temporary folders only."""
+    import webapp.app as web
+    for attr, name in (("REAL_IMAGES_DIR", "real_images"), ("REAL_LABELS_DIR", "real_labels")):
+        (tmp_path / name).mkdir()
+        monkeypatch.setattr(web, attr, tmp_path / name)
     d = generate_design(8, "4-fold", seed=11, time_budget=1.5)
     _render(d, tmp_path / "k.png")
     r = client.post("/api/label/upload", data={"file": ((tmp_path / "k.png").open("rb"), "pytest_diamond.png")},
                     content_type="multipart/form-data").get_json()
     assert r["success"]
     yield r["filename"], d
-    for f in list(REAL_IMAGES_DIR.glob(r["filename"].rsplit(".", 1)[0] + "*")) + \
-             list(REAL_LABELS_DIR.glob(r["filename"].rsplit(".", 1)[0] + "*")):
-        f.unlink()
 
 
 def test_label_autofit_returns_every_cell_in_original_pixels(client, labelling):
@@ -330,3 +330,60 @@ def test_eval_real_sikku_scores_against_labels(client, labelling, monkeypatch):
     mine = [r for r in rows if r[0] == name]
     assert mine and mine[0][2] == len(cells)
     assert mine[0][1] == pytest.approx((len(cells) - 4) / len(cells))
+
+
+# ----------------------------------------------------------- repeat generation and seeds
+@pytest.mark.parametrize("size,sym", [(6, "4-fold"), (8, "8-fold"), (10, "none")])
+def test_api_unseeded_clicks_give_new_designs(client, size, sym):
+    seen = []
+    for _ in range(3):
+        r = client.post("/api/kolam", json={"size": size, "symmetry": sym, "avoid": seen}).get_json()
+        assert r["success"] and r["fingerprint"] not in seen
+        seen.append(r["fingerprint"])
+
+
+@pytest.mark.parametrize("size,sym", [(8, "8-fold"), (12, "none")])
+def test_api_seed_reproduces_the_design(client, size, sym):
+    body = {"size": size, "symmetry": sym}
+    first = client.post("/api/kolam", json=body).get_json()
+    again = client.post("/api/kolam", json={**body, "seed": first["seed"], "avoid": [first["fingerprint"]]}).get_json()
+    assert again["svg"] == first["svg"] and again["seed"] == first["seed"]
+
+
+def test_seeded_search_does_not_depend_on_wall_clock(monkeypatch):
+    import kolam.closed as closed
+    a = closed.generate_design(12, "2-fold", seed=7, time_budget=1.0)
+    real = closed.time.time
+    monkeypatch.setattr(closed.time, "time", lambda: real() * 50)     # a much "slower" machine
+    b = closed.generate_design(12, "2-fold", seed=7, time_budget=1.0)
+    assert a.tiles == b.tiles and a.phase == b.phase
+
+
+def test_fingerprint_ignores_rotation():
+    from kolam.closed import all_designs, design_fingerprint, Design
+    pool = all_designs(8, "4-fold")
+    assert len({design_fingerprint(d) for d in pool}) == len(pool)
+    d = generate_design(8, "none", seed=3, time_budget=0.8)
+    N = d.n
+    swap = {"+": "+", "/": "\\", "\\": "/"}
+    turned = [[None] * N for _ in range(N)]
+    for i in range(N):
+        for j in range(N):
+            if d.tiles[i][j] is not None:
+                turned[j][N - 1 - i] = swap[d.tiles[i][j]]
+    cells = [(i, j) for i in range(N) for j in range(N) if turned[i][j] is not None]
+    prints = {design_fingerprint(Design(N, "none", turned, ph, build_arcs(turned, ph, cells), [], 0, 0))
+              for ph in (0, 1)}
+    assert design_fingerprint(d) in prints
+
+
+def test_api_reports_when_all_designs_are_used(client):
+    body = {"size": 6, "symmetry": "8-fold", "shape": "square"}
+    seen = []
+    for _ in range(20):
+        r = client.post("/api/kolam", json={**body, "avoid": seen}).get_json()
+        if not r["success"]:
+            break
+        seen.append(r["fingerprint"])
+    assert r["code"] == "no_new_design" and r["distinct_designs"] == len(seen) > 0
+    assert client.post("/api/kolam", json={**body, "avoid": "x"}).status_code == 400

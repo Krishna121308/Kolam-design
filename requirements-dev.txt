@@ -1,0 +1,3 @@
+-r requirements.txt
+pytest==9.0.2
+cairosvg==2.8.2      # also needs the system Cairo library

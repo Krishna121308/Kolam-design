@@ -1,0 +1,83 @@
+{
+  "classical": {
+    "grid_accuracy": 96.9,
+    "tile_accuracy": 33.2,
+    "tile_accuracy_ci95": [
+      30.6,
+      35.7
+    ],
+    "per_tile_accuracy_when_grid_found": {
+      "+": 100.0,
+      "/": 0.0,
+      "\\": 0.0
+    },
+    "exact_kolam_rate": 5.2,
+    "symmetry_accuracy": 40.9
+  },
+  "template": {
+    "grid_accuracy": 96.9,
+    "tile_accuracy": 96.4,
+    "tile_accuracy_ci95": [
+      93.7,
+      98.7
+    ],
+    "per_tile_accuracy_when_grid_found": {
+      "+": 99.9,
+      "/": 99.9,
+      "\\": 99.8
+    },
+    "exact_kolam_rate": 96.6,
+    "symmetry_accuracy": 96.6
+  },
+  "cnn": {
+    "grid_accuracy": 96.9,
+    "tile_accuracy": 96.4,
+    "tile_accuracy_ci95": [
+      93.7,
+      98.7
+    ],
+    "per_tile_accuracy_when_grid_found": {
+      "+": 99.9,
+      "/": 99.8,
+      "\\": 99.8
+    },
+    "exact_kolam_rate": 96.6,
+    "symmetry_accuracy": 96.6
+  },
+  "cnn_v2": {
+    "grid_accuracy": 96.9,
+    "tile_accuracy": 96.4,
+    "tile_accuracy_ci95": [
+      93.7,
+      98.7
+    ],
+    "per_tile_accuracy_when_grid_found": {
+      "+": 99.9,
+      "/": 99.9,
+      "\\": 99.8
+    },
+    "exact_kolam_rate": 96.6,
+    "symmetry_accuracy": 96.6
+  },
+  "dataset": "datasets/synthetic_v2",
+  "split": "val",
+  "images_evaluated": 291,
+  "images_in_dataset": 1500,
+  "labels_sha256": "4c22048e981f137d",
+  "models": {
+    "cnn": "models/tile_cnn.pth",
+    "cnn_v2": "models/tile_cnn_v2.pth"
+  },
+  "model_sha256": {
+    "cnn": "0888ec476425477d",
+    "cnn_v2": "e915cab374765c22"
+  },
+  "command": "python run_comparison.py --dataset datasets/synthetic_v2 --split val",
+  "note": "End-to-end results on the 'val' split only, on synthetic images; not a measure of accuracy on real photos. Produced on a synthetic_v2 regenerated with scripts/gen_dataset_v2.py 1500 7.",
+  "environment": {
+    "python": "3.12.3",
+    "numpy": "2.5.4",
+    "opencv": "5.0.0",
+    "matplotlib": "3.11.2"
+  }
+}

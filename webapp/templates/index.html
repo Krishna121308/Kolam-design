@@ -221,6 +221,7 @@
             <button class="btn btn-primary" id="generateBtn" onclick="generateKolam()">
                 Generate Kolam
             </button>
+            <div id="genNote" role="status" style="font-size:.8rem;color:var(--muted)"></div>
 
             <h2 style="margin-top:0.5rem">Animation</h2>
             <div class="anim-controls">
@@ -249,6 +250,7 @@
                 <span class="info-chip">Symmetry: <strong id="infoSym">-</strong></span>
                 <span class="info-chip">Loops: <strong id="infoLoops">-</strong></span>
                 <span class="info-chip">Time: <strong id="infoTime">-</strong></span>
+                <span class="info-chip">Seed: <strong id="infoSeed">-</strong></span>
             </div>
         </div>
 
@@ -265,13 +267,17 @@
         let animTimer = null;
         let animIndex = 0;
         let allSegments = [];
+        const shownDesigns = {};      // settings -> fingerprints already shown on this page
 
         async function generateKolam() {
             const btn = document.getElementById('generateBtn');
             const container = document.getElementById('svgContainer');
             btn.disabled = true;
             btn.textContent = 'Generating...';
+            animPause();
+            const previous = [...container.childNodes];
             container.innerHTML = '<div class="spinner"></div>';
+            document.getElementById('genNote').textContent = '';
 
             const size = parseInt(document.getElementById('gridSize').value);
             const sym = document.getElementById('symmetry').value;
@@ -287,6 +293,10 @@
                 orientation: 'diamond',
             };
 
+            const key = [body.size, body.symmetry, body.target_loops, body.shape].join('|');
+            const shown = shownDesigns[key] || (shownDesigns[key] = []);
+            if (body.seed === null) body.avoid = shown;
+
             try {
                 const resp = await fetch('/api/kolam', {
                     method: 'POST',
@@ -296,6 +306,9 @@
                 const data = await resp.json();
 
                 if (data.success) {
+                    shown.push(data.fingerprint);
+                    animPause();
+                    animIndex = 0;
                     currentSvg = data.svg;
                     strokeOrder = data.stroke_order || [];
                     container.innerHTML = data.svg;
@@ -310,9 +323,15 @@
                     document.getElementById('infoSym').textContent = data.symmetry;
                     document.getElementById('infoLoops').textContent = data.loops;
                     document.getElementById('infoTime').textContent = data.time + 's';
+                    document.getElementById('infoSeed').textContent = data.seed;
 
                     // Build step list
                     buildStepList();
+                } else if (data.code === 'no_new_design') {
+                    // keep the current drawing; the next click starts the cycle again
+                    container.replaceChildren(...previous);
+                    shown.splice(0, shown.length - 1);
+                    document.getElementById('genNote').textContent = data.error;
                 } else {
                     container.innerHTML = `<div class="placeholder">Failed: ${data.error}</div>`;
                 }
@@ -358,8 +377,17 @@
             document.querySelectorAll('.step.active').forEach(s => s.classList.remove('active'));
         }
 
+        // Scrolls only the step list, never the page.
+        function keepStepVisible(el) {
+            const list = document.getElementById('stepList');
+            const box = list.getBoundingClientRect(), row = el.getBoundingClientRect();
+            if (row.top < box.top) list.scrollTop -= box.top - row.top;
+            else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+        }
+
         function animStep() {
             if (animIndex >= allSegments.length) return;
+            if (animIndex === 0) allSegments.forEach(seg => seg.setAttribute('opacity', '0'));
             const seg = allSegments[animIndex];
             seg.setAttribute('opacity', '1');
 
@@ -370,7 +398,7 @@
             const stepEl = document.getElementById(`step-${loop}-${step}`);
             if (stepEl) {
                 stepEl.classList.add('active');
-                stepEl.scrollIntoView({ block: 'nearest' });
+                keepStepVisible(stepEl);
             }
 
             animIndex++;

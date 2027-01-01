@@ -22,6 +22,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import secrets
 import uuid
 from pathlib import Path
 import base64
@@ -38,9 +39,12 @@ from kolam.symmetry import SymmetryType
 from kolam.validator import validate
 from kolam.tracer import trace_all_loops
 from kolam.lattice import get_port_position, get_cell_center
+from webapp.config import load_config, debug_enabled
+from webapp.logging_setup import init_logging
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024   # 10 MB upload limit
+init_logging(app)
+load_config(app)
 _ANALYZE_LOCK = threading.Lock()   # matplotlib (used inside analyze) is not thread-safe
 
 # Paths for real dataset
@@ -651,10 +655,14 @@ def api_kolam():
     """Generate a closed, symmetric kolam (rings around dots linked by crossings).
 
     JSON: size (cells per side, even, 4-16), symmetry, target_loops (opt), seed (opt),
-          orientation ("diamond"|"square")
+          orientation ("diamond"|"square"), shape, avoid (opt: fingerprints already shown)
+
+    Without a seed a new random one is drawn and a design not listed in "avoid" is
+    returned. With a seed the same design is always returned and "avoid" is ignored.
     Uses kolam.closed: extended tile grid + closed border + every-dot-enclosed rule.
     """
-    from kolam.closed import generate_design, design_to_svg, design_stroke_order, dots_for, SYMMETRIES
+    from kolam.closed import (generate_design, design_to_svg, design_stroke_order, SYMMETRIES,
+                              all_designs, design_fingerprint)
     data = request.get_json(silent=True) or {}
     try:
         size = int(data.get("size", 8))
@@ -665,6 +673,10 @@ def api_kolam():
         seed = int(seed) if seed not in (None, "") else None
         orientation = data.get("orientation", "diamond")
         shape = data.get("shape", "diamond")
+        avoid = data.get("avoid") or []
+        if not isinstance(avoid, list):
+            raise ValueError
+        avoid = {str(a) for a in avoid[-500:]}
     except (TypeError, ValueError):
         return jsonify({"success": False, "error": "Invalid parameters."}), 400
     if symmetry not in SYMMETRIES or orientation not in ("diamond", "square") or shape not in ("diamond", "square"):
@@ -672,8 +684,40 @@ def api_kolam():
     if size < 4 or size > 16 or size % 2:
         return jsonify({"success": False, "error": "Size must be an even number from 4 to 16."}), 400
     budget = min(1.5 + 0.2 * size, 5.0)
+    user_seed = seed is not None
+
+    def make(s):
+        return generate_design(size, symmetry, target_loops=target, seed=s, time_budget=budget,
+                               lattice="checker", shape=shape)
+
     try:
-        d = generate_design(size, symmetry, target_loops=target, seed=seed, time_budget=budget, lattice="checker", shape=shape)
+        if user_seed:
+            d = make(seed)
+            fp = design_fingerprint(d) if d else None
+        else:
+            pool = all_designs(size, symmetry, target, shape)    # None = too large to enumerate
+            d = fp = None
+            exhausted = bool(pool) and all(design_fingerprint(x) in avoid for x in pool)
+            if not exhausted:
+                # Picking from a cached pool is instant; a fresh search takes seconds.
+                for _ in range(3 if pool is None else 5000):
+                    seed = secrets.randbelow(2 ** 31)
+                    cand = make(seed)
+                    if cand is None:
+                        if pool is not None:
+                            break
+                        continue
+                    cand_fp = design_fingerprint(cand)
+                    if cand_fp not in avoid:
+                        d, fp = cand, cand_fp
+                        break
+                    exhausted = True
+            if d is None and exhausted:
+                count = len(pool) if pool is not None else None
+                msg = (f"All {count} different design(s) possible with these settings have been shown."
+                       if count else "No new design was found with these settings.")
+                return jsonify({"success": False, "code": "no_new_design", "distinct_designs": count,
+                                "error": msg + " Change the size, symmetry, shape or loop count for more."})
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
     if d is None:
@@ -690,8 +734,10 @@ def api_kolam():
         "loops": len(d.loops),
         "time": round(d.seconds, 1),
         "curved_fraction": round(d.curved_fraction, 2),
+        "seed": seed,
+        "fingerprint": fp,
     })
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    app.run(debug=debug_enabled(), port=5000)

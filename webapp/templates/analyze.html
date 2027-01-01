@@ -319,6 +319,8 @@
                     document.getElementById('overlayWrap').style.display = 'block';
                 }
                 if (data.success) {
+                    animPause();
+                    animIndex = 0;
                     currentSvg = data.svg;
                     strokeOrder = data.stroke_order || [];
                     container.innerHTML = data.svg;
@@ -387,8 +389,17 @@
             document.querySelectorAll('.step.active').forEach(s => s.classList.remove('active'));
         }
 
+        // Scrolls only the step list, never the page.
+        function keepStepVisible(el) {
+            const list = document.getElementById('stepList');
+            const box = list.getBoundingClientRect(), row = el.getBoundingClientRect();
+            if (row.top < box.top) list.scrollTop -= box.top - row.top;
+            else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+        }
+
         function animStep() {
             if (animIndex >= allSegments.length) return;
+            if (animIndex === 0) allSegments.forEach(seg => seg.setAttribute('opacity', '0'));
             const seg = allSegments[animIndex];
             seg.setAttribute('opacity', '1');
 
@@ -399,7 +410,7 @@
             const stepEl = document.getElementById(`step-${loop}-${step}`);
             if (stepEl) {
                 stepEl.classList.add('active');
-                stepEl.scrollIntoView({ block: 'nearest' });
+                keepStepVisible(stepEl);
             }
 
             animIndex++;

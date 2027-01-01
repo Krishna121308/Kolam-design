@@ -1,82 +1,99 @@
-"""Run comparative evaluation: Classical CV vs CNN tile classifier.
+"""Comparative evaluation of the square-grid tile classifiers (end to end).
 
-This is the KEY experiment for the research paper.
-It answers: does CNN trained on synthetic data outperform classical CV?
+Methods: the gradient baseline ("classical"), template matching, CNN v1, CNN v2.
+Protocol: analyzer/evaluate_v2.py -- ONE split only (default "val"); a wrongly
+detected grid counts all of its cells as wrong; symmetry is compared with the
+true symmetry of the ground-truth tiles.
+
+Usage:  python run_comparison.py [--dataset datasets/synthetic_v2] [--split val]
+
+This says nothing about real photos, and nothing about the diamond analyzer
+(scripts/sikku_eval.py and scripts/eval_real_sikku.py cover that).
 """
-import sys
-import os
+import argparse
+import hashlib
 import json
-import time
+import os
+import platform
+import sys
+import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.getcwd())
-os.environ["PYTHONIOENCODING"] = "utf-8"
 
 import matplotlib
 matplotlib.use("Agg")
 
-from analyzer.evaluate import evaluate_on_dataset
+import cv2
+import numpy
 
-print("=" * 60)
-print("  COMPARATIVE EVALUATION: CLASSICAL vs CNN")
-print("=" * 60)
-print()
+from analyzer import evaluate_v2 as ev
+from analyzer.pipeline import METHODS, CNN_V2_MODEL
 
-# --- Classical baseline ---
-print(">>> Evaluating CLASSICAL method (val split only)...")
-t0 = time.time()
-classical = evaluate_on_dataset(
-    dataset_dir="datasets/synthetic",
-    method="classical",
-    max_images=None,
-)
-t1 = time.time()
-print(f"Classical evaluation took {t1-t0:.1f}s")
-print(classical)
-print()
+CNN_V1_MODEL = "models/tile_cnn.pth"
+DEFAULT_DATASET = "datasets/synthetic_v2"
 
-# --- CNN ---
-print(">>> Evaluating CNN method (val split only)...")
-t0 = time.time()
-cnn = evaluate_on_dataset(
-    dataset_dir="datasets/synthetic",
-    method="cnn",
-    cnn_model_path="models/tile_cnn.pth",
-    max_images=None,
-)
-t1 = time.time()
-print(f"CNN evaluation took {t1-t0:.1f}s")
-print(cnn)
-print()
 
-# --- Comparison Table ---
-print("=" * 60)
-print("  COMPARISON TABLE")
-print("=" * 60)
-print(f"{'Metric':<30} {'Classical':>12} {'CNN':>12}")
-print("-" * 54)
-print(f"{'Grid accuracy':<30} {classical.grid_accuracy*100:>11.1f}% {cnn.grid_accuracy*100:>11.1f}%")
-print(f"{'Tile accuracy (overall)':<30} {classical.tile_accuracy*100:>11.1f}% {cnn.tile_accuracy*100:>11.1f}%")
-for tile in ["+", "/", "\\"]:
-    ca = classical.per_tile_accuracy.get(tile, 0) * 100
-    cn = cnn.per_tile_accuracy.get(tile, 0) * 100
-    name = {"+" : "CROSS (+)", "/": "CURVE_A (/)", "\\": "CURVE_B (\\\\)"}[tile]
-    print(f"  {name:<28} {ca:>11.1f}% {cn:>11.1f}%")
-print(f"{'Symmetry accuracy':<30} {classical.symmetry_accuracy*100:>11.1f}% {cnn.symmetry_accuracy*100:>11.1f}%")
-print(f"{'Mean recon error':<30} {classical.mean_reconstruction_error:>12.4f} {cnn.mean_reconstruction_error:>12.4f}")
-print(f"{'Mean confidence':<30} {classical.mean_confidence:>12.3f} {cnn.mean_confidence:>12.3f}")
-print(f"{'Avg time/image (s)':<30} {classical.mean_time_per_image:>12.3f} {cnn.mean_time_per_image:>12.3f}")
-print("=" * 60)
+def _sha(paths):
+    h = hashlib.sha256()
+    for p in paths:
+        h.update(Path(p).read_bytes())
+    return h.hexdigest()[:16]
 
-# Save comparison results
-results = {
-    "classical": classical.to_dict(),
-    "cnn": cnn.to_dict(),
-    "dataset": "datasets/synthetic",
-    "cnn_model": "models/tile_cnn.pth",
-    "note": "CNN trained on synthetic train split, evaluated on all images",
-}
 
-os.makedirs("output", exist_ok=True)
-with open("output/comparison_results.json", "w", encoding="utf-8") as f:
-    json.dump(results, f, indent=2)
-print("\nResults saved to output/comparison_results.json")
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--dataset", default=DEFAULT_DATASET)
+    ap.add_argument("--split", default="val")
+    ap.add_argument("--output", default="output/comparison_results.json")
+    args = ap.parse_args()
+
+    labels = sorted((Path(args.dataset) / "labels").glob("*.json"))
+    in_split = [p for p in labels
+                if json.loads(p.read_text(encoding="utf-8")).get("split", "train") == args.split]
+    if not in_split:
+        sys.exit(f"No '{args.split}' labels in {args.dataset}.\n"
+                 f"Create the dataset first:  python scripts/gen_dataset_v2.py 1500 7")
+
+    print(f"Evaluating {len(in_split)} '{args.split}' images of {args.dataset} (of {len(labels)} total)")
+    with tempfile.TemporaryDirectory() as tmp:          # fresh cache, never stale results
+        cache = str(Path(tmp) / "e2e.jsonl")
+        done, total = ev.run_e2e(args.dataset, args.split, cache, time_budget_s=float("inf"))
+        records = ev.load_cache(cache)
+    scores = {m: ev.score(records, m, e2e=True) for m in METHODS}
+    print(ev.format_table(scores, f"END-TO-END - {args.dataset} [{args.split}]"))
+
+    results = {
+        m: {
+            "grid_accuracy": round(s["grid_acc"] * 100, 1),
+            "tile_accuracy": round(s["tile_acc"] * 100, 1),
+            "tile_accuracy_ci95": [round(v * 100, 1) for v in s["tile_acc_ci95"]],
+            "per_tile_accuracy_when_grid_found": {
+                k: round(v * 100, 1) for k, v in s["per_class_recall"].items()},
+            "exact_kolam_rate": round(s["exact_kolam_rate"] * 100, 1),
+            "symmetry_accuracy": round(s["symmetry_acc"] * 100, 1),
+        }
+        for m, s in scores.items()
+    }
+    results.update({
+        "dataset": args.dataset,
+        "split": args.split,
+        "images_evaluated": done,
+        "images_in_dataset": len(labels),
+        "labels_sha256": _sha(in_split),
+        "models": {"cnn": CNN_V1_MODEL, "cnn_v2": CNN_V2_MODEL},
+        "model_sha256": {"cnn": _sha([CNN_V1_MODEL]), "cnn_v2": _sha([CNN_V2_MODEL])},
+        "environment": {"python": platform.python_version(), "numpy": numpy.__version__,
+                        "opencv": cv2.__version__, "matplotlib": matplotlib.__version__},
+        "command": f"python run_comparison.py --dataset {args.dataset} --split {args.split}",
+        "note": f"End-to-end results on the '{args.split}' split only, on synthetic images; "
+                "not a measure of accuracy on real photos.",
+    })
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    with open(args.output, "w", encoding="utf-8") as f:
+        json.dump(results, f, indent=2)
+    print(f"\nResults saved to {args.output}")
+
+
+if __name__ == "__main__":
+    main()

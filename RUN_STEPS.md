@@ -1,20 +1,22 @@
-# Steps 1-3: run these in your repo root
+# Setup, Docker and CI
 
-## 1. Copy files in
-Copy Dockerfile, .dockerignore, docker-compose.yml, .env.example and
-.github/workflows/ci.yml into the repo root. Merge .gitignore.additions into .gitignore.
+Run these in the repository root.
 
-## 2. Secret check (screenshot this for Slide 2)
+## 1. Environment file (optional)
+Copy `.env.example` to `.env` and set `SECRET_KEY`. `.env` is git-ignored.
+
+## 2. Secret check before pushing
+```
 git grep -n -i -E "api[_-]?key|secret|password|token" -- . ":!*.md" ":!.env.example"
-# If a Flask secret_key is hardcoded, change it to: os.environ.get("SECRET_KEY", "dev-only")
+```
+If a Flask `secret_key` is hardcoded, read it from `os.environ` instead.
 
-## 3. Docker (screenshot this for Slide 2)
+## 3. Docker
+```
 docker compose up --build
-# open http://localhost:5000/  and  /analyze  and  /label
+```
+Open http://localhost:5000/, /analyze and /label.
 
-## 4. CI on a branch (Mansi does this, so history shows her + a branch)
-git checkout -b ci-setup
-git add .github/workflows/ci.yml
-git commit -m "Add GitHub Actions CI: pytest and docker build"
-git push -u origin ci-setup
-# open a pull request on GitHub, wait for green check, then merge. Screenshot the Actions tab.
+## 4. CI
+`.github/workflows/ci.yml` runs the tests and a Docker build on pull requests and on pushes to `main` and `mlops`.
+Work on a branch, open a pull request and merge after the checks pass. Each person commits their own work under their own account.

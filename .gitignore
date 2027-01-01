@@ -29,13 +29,13 @@ output/*.json
 datasets/synthetic/images/
 datasets/synthetic/labels/
 datasets/synthetic/manifest.json
+datasets/synthetic_v2/
 
 # Trained model weights (too large for git, retrain with train_cnn.py)
 
 
 # Temporary scripts
 check_dataset.py
-test_labelling.py
 
 # pytest
 .pytest_cache/
@@ -44,11 +44,8 @@ test_labelling.py
 dist/
 build/
 *.egg-info/
-# merge these lines into your .gitignore
-.venv/
-venv/
-__pycache__/
-*.pyc
+
+# Local settings and logs
 .env
 mlruns/
 logs/
