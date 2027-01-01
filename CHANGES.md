@@ -1,5 +1,9 @@
 # Changes in this update
 
+## Update 6: MLflow experiment tracking
+- `scripts/mlflow_train.py` records training and evaluation runs for CNN v1 and v2.
+- `mlflow` added to `requirements-dev.txt`; the run database and artifacts are git-ignored.
+
 ## Update 5: logging, configuration, pinned versions
 - Application log in `logs/app.log` and the console: request id, status, latency, failure reason, tracebacks.
 - `SECRET_KEY` is read from the environment; debug mode is off unless `FLASK_DEBUG=1`.

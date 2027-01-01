@@ -146,6 +146,20 @@ Each request is logged with an id, status and latency; failures include the reas
 
 ---
 
+## Experiment tracking (MLflow)
+
+```bash
+python scripts/gen_dataset_v2.py 1500 7                  # only if datasets/synthetic_v2 is missing; replaces that folder
+python scripts/mlflow_train.py --existing                # record the shipped CNN v1 and v2
+python scripts/mlflow_train.py --model v2 --epochs 8     # train and record a new model
+python scripts/mlflow_train.py --model v2 --epochs 8 --lr 0.003
+mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001     # http://localhost:5001
+```
+
+Each run stores parameters, per-epoch loss and accuracy, validation precision, recall and F1, a confusion matrix and the model file. Metrics use the true cell positions, so they measure the classifier, not grid detection. New models go to `output/mlflow_models/`; `models/` is not changed.
+
+---
+
 ## Testing
 
 ```bash
