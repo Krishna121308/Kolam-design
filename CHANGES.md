@@ -1,5 +1,9 @@
 # Changes in this update
 
+## Update 7: ready for deployment
+- Docker runs gunicorn and honours `PORT`; datasets, tests, docs and output stay out of the image.
+- `DISABLE_LABELLING=1` switches off the labelling tool on a public site.
+
 ## Update 6: MLflow experiment tracking
 - `scripts/mlflow_train.py` records training and evaluation runs for CNN v1 and v2.
 - `mlflow` added to `requirements-dev.txt`; the run database and artifacts are git-ignored.

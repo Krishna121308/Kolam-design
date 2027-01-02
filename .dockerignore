@@ -12,3 +12,11 @@ logs
 mlflow.db
 mlartifacts/
 output/mlflow_models/
+
+# not needed to run the web app
+**/__pycache__
+**/*.zip
+datasets/
+tests/
+output/
+docs/

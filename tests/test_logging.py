@@ -63,3 +63,13 @@ def test_debug_is_off_unless_asked(monkeypatch):
     assert not debug_enabled()
     monkeypatch.setenv("FLASK_DEBUG", "1")
     assert debug_enabled()
+
+
+def test_labelling_can_be_switched_off(monkeypatch):
+    monkeypatch.setenv("DISABLE_LABELLING", "1")
+    public = Flask(__name__)
+    load_config(public)
+    public.add_url_rule("/label", "label", lambda: "tool")
+    public.add_url_rule("/", "home", lambda: "home")
+    assert public.test_client().get("/label").status_code == 404
+    assert public.test_client().get("/").status_code == 200
