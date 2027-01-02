@@ -19,5 +19,6 @@ COPY . .
 
 EXPOSE 5000
 
-# --host 0.0.0.0 so the app is reachable from outside the container
-CMD ["flask", "--app", "webapp.app", "run", "--host", "0.0.0.0", "--port", "5000"]
+# gunicorn is the production server; hosts such as Render set PORT themselves.
+# One worker keeps memory low, threads let it serve several requests.
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 4 --timeout 120 webapp.app:app"]

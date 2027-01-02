@@ -141,6 +141,8 @@ python -c "from analyzer.cnn_v2 import train_cnn_v2; train_cnn_v2('datasets/synt
 | `FLASK_DEBUG` | off | `1` turns on debug mode for local development |
 | `LOG_DIR` | `logs/` | Where `app.log` is written (rotated at 1 MB) |
 | `LOG_LEVEL` | `INFO` | Logging level |
+| `DISABLE_LABELLING` | off | `1` turns off the labelling tool, for public deployments |
+| `PORT` | `5000` | Port used by gunicorn in Docker |
 
 Each request is logged with an id, status and latency; failures include the reason.
 
